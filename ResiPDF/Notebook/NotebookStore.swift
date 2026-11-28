@@ -139,6 +139,20 @@ final class NotebookStore: ObservableObject {
         saveNow()
     }
 
+    /// Restaura una copia de seguridad (la versión actual también queda guardada como copia).
+    func restore(_ data: Data) -> Bool {
+        guard var nb = try? JSONDecoder().decode(Notebook.self, from: data) else { return false }
+        if let current = notebook, let old = try? JSONEncoder().encode(current) {
+            NotebookBackups.snapshot(bookName, data: old, force: true)
+        }
+        nb.modified = Date()
+        notebook = nb
+        loadCount += 1
+        revision += 1
+        saveNow()
+        return true
+    }
+
     /// Borra el cuaderno del disco (solo lo usa el modo de demostración).
     func resetForDemo() {
         try? FileManager.default.removeItem(at: folder)
@@ -171,6 +185,7 @@ final class NotebookStore: ObservableObject {
         guard let nb = notebook else { return }
         do {
             let data = try JSONEncoder().encode(nb)
+            NotebookBackups.snapshot(bookName, data: data)
             try CoordinatedFile.write(data, to: fileURL)
             knownFileDate = CoordinatedFile.modificationDate(fileURL)
             hasUnsavedChanges = false
@@ -215,8 +230,26 @@ final class NotebookStore: ObservableObject {
 
     func setPaper(_ id: UUID, _ paper: PaperStyle) {
         mutate { nb in
-            if let i = nb.pages.firstIndex(where: { $0.id == id }) { nb.pages[i].paper = paper }
+            if let i = nb.pages.firstIndex(where: { $0.id == id }) {
+                nb.pages[i].paper = paper
+                nb.pages[i].template = nil
+            }
         }
+    }
+
+    /// Pone (o quita, con nil) una hoja propia importada.
+    func setTemplate(_ id: UUID, _ file: String?) {
+        mutate { nb in
+            if let i = nb.pages.firstIndex(where: { $0.id == id }) { nb.pages[i].template = file }
+        }
+    }
+
+    /// Nueva hoja con una plantilla propia.
+    @discardableResult
+    func addPage(template file: String, after id: UUID? = nil) -> UUID? {
+        guard let newID = addPage(.blank, after: id) else { return nil }
+        setTemplate(newID, file)
+        return newID
     }
 
     func setTint(_ id: UUID, _ tint: PaperTint) {

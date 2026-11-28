@@ -112,6 +112,8 @@ struct NotebookPage: Codable, Identifiable {
     var title: String
     var paper: PaperStyle
     var tint: PaperTint = .white
+    /// Hoja propia importada (archivo de «Plantillas»). Si está, se dibuja en lugar del papel.
+    var template: String?
     var drawing = Data()
     var images: [NotebookImage] = []
     var created = Date()
@@ -122,7 +124,7 @@ struct NotebookPage: Codable, Identifiable {
         self.tint = tint
     }
 
-    enum CodingKeys: String, CodingKey { case id, title, paper, tint, drawing, images, created }
+    enum CodingKeys: String, CodingKey { case id, title, paper, tint, template, drawing, images, created }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -130,6 +132,7 @@ struct NotebookPage: Codable, Identifiable {
         title = try c.decodeIfPresent(String.self, forKey: .title) ?? "Hoja"
         paper = (try? c.decodeIfPresent(PaperStyle.self, forKey: .paper)) ?? .lined
         tint = (try? c.decodeIfPresent(PaperTint.self, forKey: .tint)) ?? .white
+        template = try? c.decodeIfPresent(String.self, forKey: .template)
         drawing = try c.decodeIfPresent(Data.self, forKey: .drawing) ?? Data()
         images = (try? c.decodeIfPresent([NotebookImage].self, forKey: .images)) ?? []
         created = try c.decodeIfPresent(Date.self, forKey: .created) ?? Date()

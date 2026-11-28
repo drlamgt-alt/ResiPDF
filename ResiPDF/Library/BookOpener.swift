@@ -1,0 +1,75 @@
+import SwiftUI
+import PDFKit
+
+/// Libro abierto desde la estantería (con el archivo original para guardar en él).
+struct OpenedBook: Identifiable {
+    let id = UUID()
+    let document: PDFFileDocument
+    let name: String
+    let url: URL?
+}
+
+/// Abre un PDF desde su URL y guarda las marcas en el MISMO archivo.
+enum BookOpener {
+    static func open(_ url: URL) -> Result<OpenedBook, BookError> {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        if !CoordinatedFile.isLocal(url) { try? FileManager.default.startDownloadingUbiquitousItem(at: url) }
+        guard let data = CoordinatedFile.read(url), let pdf = PDFDocument(data: data) else {
+            return .failure(BookError("No se pudo leer «\(url.lastPathComponent)». Si está en iCloud, espera a que se descargue y vuelve a intentarlo."))
+        }
+        if pdf.isLocked { return .failure(BookError("Este PDF tiene contraseña y no se puede abrir.")) }
+        return .success(OpenedBook(document: PDFFileDocument(pdf: pdf),
+                                   name: url.deletingPathExtension().lastPathComponent, url: url))
+    }
+
+    @discardableResult
+    static func save(_ book: OpenedBook) -> BookError? {
+        guard let url = book.url, let data = try? book.document.snapshot(contentType: .pdf) else { return nil }
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        do {
+            try CoordinatedFile.write(data, to: url)
+            return nil
+        } catch {
+            return BookError("No se pudieron guardar las marcas en «\(url.lastPathComponent)».")
+        }
+    }
+}
+
+struct BookError: Error, Identifiable {
+    let id = UUID()
+    let message: String
+    init(_ message: String) { self.message = message }
+}
+
+/// Editor a pantalla completa para un libro abierto desde la estantería.
+/// Guarda al cerrar y al salir de la app.
+struct BookEditorCover: View {
+    let book: OpenedBook
+    var onClose: () -> Void
+    @EnvironmentObject private var store: SettingsStore
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        NavigationStack {
+            EditorView(document: book.document, bookName: book.name, fileURL: book.url)
+                .navigationTitle(book.name + ".pdf")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            BookOpener.save(book)
+                            onClose()
+                        } label: {
+                            Label("Biblioteca", systemImage: "books.vertical")
+                        }
+                    }
+                }
+        }
+        .environmentObject(store)
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { BookOpener.save(book) }
+        }
+    }
+}

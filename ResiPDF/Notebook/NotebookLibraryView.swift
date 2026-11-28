@@ -57,6 +57,14 @@ struct NotebookLibraryView: View {
     @State private var studyMode: StudySession.Mode?
     @State private var showNewNotebook = false
     @State private var showMethod = false
+    @State private var openedBook: OpenedBook?
+    @State private var backupsFor: NotebookSummary?
+    @State private var pickingBook = false
+    @State private var bookError: BookError?
+
+    /// Libro que ya está abierto detrás de esta pantalla (tocar su portada solo cierra la biblioteca).
+    var currentBook: String? = nil
+    var onReturnToCurrent: (() -> Void)? = nil
     @State private var newName = ""
 
     private let columns = [GridItem(.adaptive(minimum: 180, maximum: 230), spacing: 28)]
@@ -153,6 +161,19 @@ struct NotebookLibraryView: View {
         .contentShape(Rectangle())
     }
 
+    /// Abre un libro de la estantería (o vuelve al que ya está abierto detrás).
+    private func openBook(_ url: URL) {
+        let name = url.deletingPathExtension().lastPathComponent
+        if name == currentBook, let back = onReturnToCurrent {
+            back()
+            return
+        }
+        switch BookOpener.open(url) {
+        case .success(let book): openedBook = book
+        case .failure(let error): bookError = error
+        }
+    }
+
     private func open(_ item: NotebookSummary, section: NotebookSection? = nil) {
         openSection = section
         opened = item
@@ -175,6 +196,9 @@ struct NotebookLibraryView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
+                if trimmedQuery.isEmpty {
+                    BookShelfView(onOpen: openBook, onOpenOther: { pickingBook = true })
+                }
                 SyncStatusBanner()
                 if loading && items.isEmpty {
                     ProgressView("Buscando cuadernos…")
@@ -248,6 +272,21 @@ struct NotebookLibraryView: View {
             FlashcardsView(mode: mode, stores: items.map { NotebookStore(bookName: $0.title) })
         }
         .sheet(isPresented: $showMethod) { StudyMethodView() }
+        .sheet(item: $backupsFor) { item in
+            NotebookBackupsView(bookName: item.title) { Task { await reload(checkSync: false) } }
+        }
+        .fileImporter(isPresented: $pickingBook, allowedContentTypes: [.pdf]) { result in
+            if case .success(let url) = result { openBook(url) }
+        }
+        .fullScreenCover(item: $openedBook, onDismiss: { Task { await reload(checkSync: false) } }) { book in
+            BookEditorCover(book: book) { openedBook = nil }
+                .environmentObject(settings)
+        }
+        .alert("ResiPDF", isPresented: Binding(get: { bookError != nil }, set: { if !$0 { bookError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(bookError?.message ?? "")
+        }
         .alert("Nuevo cuaderno", isPresented: $showNewNotebook) {
             TextField("Nombre (p. ej. «Guardia de cirugía»)", text: $newName)
             Button("Crear") { createNotebook() }
@@ -320,6 +359,7 @@ struct NotebookLibraryView: View {
                 .tint(Color(UIColor(hex: hex)))
             }
         } label: { Label("Color de portada", systemImage: "paintpalette") }
+        Button { backupsFor = item } label: { Label("Copias de seguridad…", systemImage: "clock.arrow.circlepath") }
         Divider()
         Button(role: .destructive) { toDelete = item } label: { Label("Eliminar cuaderno", systemImage: "trash") }
     }

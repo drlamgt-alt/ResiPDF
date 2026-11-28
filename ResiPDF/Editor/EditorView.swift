@@ -29,9 +29,14 @@ struct EditorView: View {
     @State private var showNotebookPrompt = false
     @State private var promptIsAutomatic = false
 
-    init(document: PDFFileDocument, bookName: String) {
+    private let bookName: String
+    private let fileURL: URL?
+
+    init(document: PDFFileDocument, bookName: String, fileURL: URL? = nil) {
         _document = ObservedObject(wrappedValue: document)
         _notebook = StateObject(wrappedValue: NotebookStore(bookName: bookName))
+        self.bookName = bookName
+        self.fileURL = fileURL
     }
 
     var body: some View {
@@ -88,7 +93,7 @@ struct EditorView: View {
         }
         .fullScreenCover(isPresented: $showLibrary) {
             NavigationStack {
-                NotebookLibraryView()
+                NotebookLibraryView(currentBook: bookName, onReturnToCurrent: { showLibrary = false })
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Listo") { showLibrary = false }
@@ -128,6 +133,17 @@ struct EditorView: View {
             // Al abrir un PDF ya queda listo el primer color: Pencil marca, dedo navega.
             if editor.tool == .navigate { editor.selectFirstPreset(store: store) }
             editor.onFigure = { image, pageIndex in saveFigure(image, pageIndex: pageIndex) }
+            if !ProcessInfo.processInfo.arguments.contains("-demo") {
+                // Seguir donde te quedaste y registrar el libro en «Seguir leyendo».
+                let last = BookShelf.shared.record(bookName)?.lastPage ?? 0
+                BookShelf.shared.recordOpen(name: bookName, url: fileURL, pdf: document.pdf)
+                if last > 0, let page = document.pdf.page(at: last) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        editor.go(to: page)
+                        editor.showToast("Seguimos en la p. \(last + 1)")
+                    }
+                }
+            }
             if !ProcessInfo.processInfo.arguments.contains("-demo"),
                !UserDefaults.standard.bool(forKey: OnboardingView.seenKey) {
                 showOnboarding = true
@@ -137,6 +153,9 @@ struct EditorView: View {
             openDemoScreenIfRequested()
         }
         .onDisappear { notebook.saveNow() }
+        .onChange(of: editor.currentPageIndex) { _, page in
+            BookShelf.shared.updatePage(bookName, page)
+        }
         .onChange(of: store.settings.activeProfileID) { _, _ in
             editor.selectFirstPreset(store: store)
         }
@@ -394,6 +413,7 @@ struct EditorView: View {
             if args.contains("-demoLibrary") {
                 DemoNotebook.populate(notebook, pdf: document.pdf, settings: store)
                 DemoNotebook.populateLibrary()
+                BookShelf.shared.populateDemo(main: document.pdf)
                 showLibrary = true
             }
             if args.contains("-demoMarks") { sidebarTab = .marks; showSidebar = true }

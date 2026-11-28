@@ -86,11 +86,22 @@ enum PaperRenderer {
         }
     }
 
-    static func draw(_ paper: PaperStyle, title: String, tint: PaperTint = .white,
+    static func draw(_ paper: PaperStyle, title: String, tint: PaperTint = .white, template: UIImage? = nil,
                      in rect: CGRect, context cg: CGContext) {
         let layout = PaperLayout(size: rect.size)
         tint.color.setFill()
         cg.fill(rect)
+        // Hoja propia importada: se dibuja tal cual (con el título encima si lo tiene).
+        if let template {
+            template.draw(in: rect)
+            if !title.isEmpty, !title.hasPrefix("Hoja ") {
+                (title as NSString).draw(at: CGPoint(x: 40, y: 32), withAttributes: [
+                    .font: UIFont.systemFont(ofSize: 24, weight: .semibold),
+                    .foregroundColor: UIColor(white: 0.25, alpha: 1),
+                ])
+            }
+            return
+        }
         dark = tint.isDark
         defer { dark = false }
 
@@ -220,6 +231,7 @@ final class PaperView: UIView {
     var paper: PaperStyle = .cornell { didSet { if paper != oldValue { setNeedsDisplay() } } }
     var title: String = "" { didSet { if title != oldValue { setNeedsDisplay() } } }
     var tint: PaperTint = .white { didSet { if tint != oldValue { setNeedsDisplay() } } }
+    var template: String? { didSet { if template != oldValue { setNeedsDisplay() } } }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -233,7 +245,8 @@ final class PaperView: UIView {
 
     override func draw(_ rect: CGRect) {
         guard let cg = UIGraphicsGetCurrentContext() else { return }
-        PaperRenderer.draw(paper, title: title, tint: tint, in: bounds, context: cg)
+        PaperRenderer.draw(paper, title: title, tint: tint, template: template.flatMap(PaperTemplates.image),
+                           in: bounds, context: cg)
     }
 }
 

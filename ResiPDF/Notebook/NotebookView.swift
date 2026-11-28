@@ -35,6 +35,7 @@ struct NotebookView: View {
     @State private var renameText = ""
     @State private var exportFiles: ExportFiles?
     @State private var exporting = false
+    @State private var importingTemplate = false
 
     private var standalone: Bool { pdf == nil }
 
@@ -57,6 +58,11 @@ struct NotebookView: View {
         .task(id: editor.annotationsVersion) {
             // Copia las marcas del libro al cuaderno: así la guía se ve también sin el PDF.
             guard let pdf else { return }
+            // Espera a que dejes de marcar: en libros de 1000+ páginas recorrerlas en cada trazo traba.
+            if editor.annotationsVersion > 0 {
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+                if Task.isCancelled { return }
+            }
             let items = AnnotationBrowser.collect(pdf: pdf, store: settings)
             store.updateMarks(StudyGuide.build(items: items, pdf: pdf))
         }
@@ -74,6 +80,18 @@ struct NotebookView: View {
         }
         .sheet(item: $exportFiles) { files in
             ShareSheet(items: files.urls)
+        }
+        .fileImporter(isPresented: $importingTemplate, allowedContentTypes: PaperTemplates.importTypes,
+                      allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result else { return }
+            var created: [PaperTemplates.Template] = []
+            for url in urls { created += (try? PaperTemplates.importFile(url)) ?? [] }
+            if let first = created.first {
+                addTemplatePage(first.file)
+                editor.showToast(created.count == 1 ? "Hoja importada" : "\(created.count) hojas importadas en «Mis hojas»")
+            } else {
+                editor.showToast("No se pudo importar ese archivo")
+            }
         }
         .overlay {
             if exporting {
@@ -162,6 +180,17 @@ struct NotebookView: View {
                         Label(paper.label, systemImage: paper.symbol)
                         Text(paper.hint)
                     }
+                }
+            }
+            Section("Mis hojas") {
+                ForEach(PaperTemplates.list()) { t in
+                    Button { addTemplatePage(t.file) } label: {
+                        Label(t.name, systemImage: "doc.richtext")
+                    }
+                }
+                Button { importingTemplate = true } label: {
+                    Label("Importar hoja (PDF o imagen)…", systemImage: "square.and.arrow.down")
+                    Text("Desde iCloud Drive o Archivos, como en GoodNotes")
                 }
             }
         } label: {
@@ -328,6 +357,12 @@ struct NotebookView: View {
 
     // MARK: - Acciones
 
+    private func addTemplatePage(_ file: String) {
+        var after: UUID?
+        if case .page(let id) = section { after = id }
+        if let id = store.addPage(template: file, after: after) { section = .page(id) }
+    }
+
     private func startRename(_ page: NotebookPage) {
         renameText = page.title
         renamingID = page.id
@@ -398,7 +433,14 @@ struct PageMenu: View {
         Menu {
             ForEach(PaperStyle.allCases) { paper in
                 Button { store.setPaper(page.id, paper) } label: {
-                    Label(paper.label, systemImage: paper == page.paper ? "checkmark" : paper.symbol)
+                    Label(paper.label, systemImage: page.template == nil && paper == page.paper ? "checkmark" : paper.symbol)
+                }
+            }
+            Section("Mis hojas") {
+                ForEach(PaperTemplates.list()) { t in
+                    Button { store.setTemplate(page.id, t.file) } label: {
+                        Label(t.name, systemImage: page.template == t.file ? "checkmark" : "doc.richtext")
+                    }
                 }
             }
         } label: { Label("Plantilla", systemImage: "doc.richtext") }

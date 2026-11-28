@@ -24,7 +24,8 @@ struct ResiPDFApp: App {
         // En mi iPad, Google Drive, etc.) y guarda los cambios en el MISMO archivo.
         DocumentGroup(newDocument: { PDFFileDocument() }) { file in
             EditorView(document: file.document,
-                       bookName: file.fileURL?.deletingPathExtension().lastPathComponent ?? "Sin título")
+                       bookName: file.fileURL?.deletingPathExtension().lastPathComponent ?? "Sin título",
+                       fileURL: file.fileURL)
                 .environmentObject(store)
         }
     }
@@ -39,7 +40,8 @@ struct ResiPDFAppWithHome: App {
     var body: some Scene {
         DocumentGroup(newDocument: { PDFFileDocument() }) { file in
             EditorView(document: file.document,
-                       bookName: file.fileURL?.deletingPathExtension().lastPathComponent ?? "Sin título")
+                       bookName: file.fileURL?.deletingPathExtension().lastPathComponent ?? "Sin título",
+                       fileURL: file.fileURL)
                 .environmentObject(store)
         }
 
@@ -66,7 +68,7 @@ struct OpenNotebooksButton: View {
         Button {
             openWindow(id: NotebooksWindow.id)
         } label: {
-            Label("Mis cuadernos", systemImage: "books.vertical.fill")
+            Label("Biblioteca y cuadernos", systemImage: "books.vertical.fill")
         }
     }
 }

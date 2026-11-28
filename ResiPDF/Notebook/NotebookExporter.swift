@@ -103,7 +103,8 @@ enum NotebookExporter {
 
     private static func drawPage(_ page: NotebookPage, store: NotebookStore?, ink: UIImage?,
                                  in rect: CGRect, context: CGContext) {
-        PaperRenderer.draw(page.paper, title: page.title, tint: page.tint, in: rect, context: context)
+        PaperRenderer.draw(page.paper, title: page.title, tint: page.tint,
+                           template: page.template.flatMap(PaperTemplates.image), in: rect, context: context)
         for image in page.images {
             store?.image(named: image.file)?.draw(in: image.frame)
         }
