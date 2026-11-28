@@ -122,6 +122,7 @@ enum StudyGuide {
         case .summary?: return "Idea"
         case .connect?: return "Conectar"
         case .doubt?: return "Duda"
+        case .research?: return "Buscar más"
         default: return "Marca"
         }
     }
@@ -133,6 +134,7 @@ enum StudyGuide {
         case .summary?: return "lightbulb.fill"
         case .connect?: return "link"
         case .doubt?: return "exclamationmark.bubble.fill"
+        case .research?: return "questionmark.circle.fill"
         default: return "highlighter"
         }
     }

@@ -146,13 +146,7 @@ private struct RingPresetButton: View {
         let isHighlight = preset.style == .highlight
         let color = Color(preset.color)
         return Button(action: action) {
-            ZStack {
-                Circle().fill(isHighlight ? color : Color(.systemBackground))
-                Circle().strokeBorder(color, lineWidth: isHighlight ? 0 : 3.5)
-                Image(systemName: preset.style.symbol)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(isHighlight ? Color.black.opacity(0.7) : color)
-            }
+            PresetBadge(preset: preset, style: isHighlight ? .highlight : preset.style, size: size)
             .frame(width: size, height: size)
             .overlay(Circle().strokeBorder(Color.accentColor, lineWidth: selected ? 3 : 0).padding(-4))
             .scaleEffect(hovered ? 1.25 : 1)

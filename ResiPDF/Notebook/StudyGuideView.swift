@@ -6,6 +6,8 @@ struct StudyGuideView: View {
     @ObservedObject var store: NotebookStore
     var standalone: Bool
     var onGo: (Int) -> Void
+    /// Lleva al PDF y deja la marca iluminada.
+    var onReveal: ((StudyMark) -> Void)? = nil
 
     enum Filter: String, CaseIterable, Identifiable {
         case all, questions, pending
@@ -241,10 +243,7 @@ struct StudyGuideView: View {
                             .background(Circle().fill(Color(.tertiarySystemFill)))
                     }
                     .accessibilityLabel("Investigar en otras fuentes")
-                    Button("p. \(mark.pageIndex + 1)") { onGo(mark.pageIndex) }
-                        .font(.caption.weight(.semibold))
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
+                    LocateButton(mark: mark) { if let onReveal { onReveal(mark) } else { onGo(mark.pageIndex) } }
                 }
                 Text(mark.displayText)
                     .font(mark.action == .question ? .body.weight(.medium) : .body)
@@ -264,5 +263,22 @@ extension UIColor {
         var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         guard getHue(&h, saturation: &s, brightness: &b, alpha: &a) else { return self }
         return UIColor(hue: h, saturation: min(1, s + 0.15), brightness: b * (1 - amount), alpha: 1)
+    }
+}
+
+/// Botón «p. 12 ◎»: abre el libro en esa página y deja la marca iluminada para ubicarla rápido.
+struct LocateButton: View {
+    let mark: StudyMark
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label("p. \(mark.pageIndex + 1)", systemImage: "scope")
+                .font(.caption.weight(.semibold))
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.mini)
+        .tint(Color(mark.color.withAlphaComponent(1).darker()))
+        .accessibilityLabel("Ubicar en el libro, página \(mark.pageIndex + 1)")
     }
 }

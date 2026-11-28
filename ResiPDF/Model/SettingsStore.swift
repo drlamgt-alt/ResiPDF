@@ -109,6 +109,30 @@ enum ReadingMode: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// Forma de la flecha.
+enum ArrowKind: String, Codable, CaseIterable, Identifiable {
+    case single, double, line, dashed, curved
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .single: return "Flecha"
+        case .double: return "Flecha doble"
+        case .line: return "Línea"
+        case .dashed: return "Flecha punteada"
+        case .curved: return "Flecha curva (sigue tu trazo)"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .single: return "arrow.up.right"
+        case .double: return "arrow.up.left.and.arrow.down.right"
+        case .line: return "line.diagonal"
+        case .dashed: return "arrow.right.to.line.compact"
+        case .curved: return "arrow.turn.up.right"
+        }
+    }
+}
+
 /// Mano con la que escribes: los controles rápidos salen del lado de la OTRA mano.
 enum WritingHand: String, Codable, CaseIterable, Identifiable {
     case right, left
@@ -133,10 +157,11 @@ struct AppSettings: Codable, Equatable {
     var springLoaded: Bool = true
     var autoReturn: Bool = true
     var twoFingerUndo: Bool = true
-    var stamps: [String] = ["Q", "❗", "⭐", "❓", "✔︎"]
+    var stamps: [String] = AppSettings.defaultStamps
     var currentStamp: String = "Q"
-    var tags: [String] = ["Dx", "Tx", "Cx", "Qx", "Clasificación", "Anatomía", "Fisiología", "Histología",
-                          "Farmacología", "Fisiopato", "Epidemio"]
+    var tags: [String] = AppSettings.defaultTags
+    /// Forma de la flecha (simple, doble, línea, punteada, curva).
+    var arrowKind: ArrowKind = .single
     var autoTagBar: Bool = true
     var readingMode: ReadingMode = .continuous
     /// Mantener el dedo quieto sobre la página abre la rueda de colores bajo el dedo.
@@ -150,7 +175,26 @@ struct AppSettings: Codable, Equatable {
     /// Dejar el Pencil quieto sobre la página abre los colores del lado de la otra mano.
     var pencilHoldPalette: Bool = true
 
-    init() {}
+    init() {
+        activeProfileID = profiles.first?.id
+    }
+
+    /// Etiquetas que se ponen DESPUÉS de marcar (hasta 3 por marca).
+    static let defaultTags = ["Pregunta de examen", "Memorizar", "Buscar más información",
+                              "Complicaciones", "Dosis", "Ideas"]
+    /// Etiquetas de versiones anteriores que ahora son colores (se quitan una sola vez).
+    static let legacyTags: Set<String> = ["Dx", "Tx", "Cx", "Qx", "Clasificación", "Anatomía", "Fisiología",
+                                          "Histología", "Farmacología", "Fisiopato", "Epidemio"]
+    static let maxTagsPerMark = 3
+
+    static let defaultStamps = ["Q", "❗", "⭐", "❓", "✔︎", "⚠️", "💊", "🔪", "📌", "🩸", "🧠", "❤️"]
+
+    /// Pasa las etiquetas antiguas a las nuevas, conservando las que creaste tú.
+    static func migrateTags(_ tags: [String]) -> [String] {
+        guard !tags.contains("Pregunta de examen") else { return tags }
+        let custom = tags.filter { !legacyTags.contains($0) && !defaultTags.contains($0) }
+        return defaultTags + custom
+    }
 
     // MARK: Patrón activo
 
@@ -185,7 +229,7 @@ struct AppSettings: Codable, Equatable {
         case profiles, activeProfileID, dockEdge, dockOffset, buttonSize, highlightOpacity, penWidth,
              fingerDrawing, doubleTap, squeeze, pencilHover, springLoaded, autoReturn, twoFingerUndo,
              stamps, currentStamp, tags, autoTagBar, readingMode, fingerRing, quickRecolor, pageTone, appearance,
-             writingHand, pencilHoldPalette
+             writingHand, pencilHoldPalette, arrowKind
     }
 
     init(from decoder: Decoder) throws {
@@ -211,9 +255,9 @@ struct AppSettings: Codable, Equatable {
         twoFingerUndo = value(.twoFingerUndo, d.twoFingerUndo)
         stamps = value(.stamps, d.stamps)
         currentStamp = value(.currentStamp, d.currentStamp)
-        tags = value(.tags, d.tags)
-        // Etiquetas de materia nuevas (sirven para separar las marcas por materia).
-        for t in ["Fisiología", "Histología", "Farmacología"] where !tags.contains(t) { tags.append(t) }
+        tags = AppSettings.migrateTags(value(.tags, d.tags))
+        for s in AppSettings.defaultStamps where !stamps.contains(s) { stamps.append(s) }
+        arrowKind = value(.arrowKind, d.arrowKind)
         autoTagBar = value(.autoTagBar, d.autoTagBar)
         readingMode = value(.readingMode, d.readingMode)
         fingerRing = value(.fingerRing, d.fingerRing)
@@ -223,10 +267,8 @@ struct AppSettings: Codable, Equatable {
         writingHand = value(.writingHand, d.writingHand)
         pencilHoldPalette = value(.pencilHoldPalette, d.pencilHoldPalette)
         if profiles.isEmpty { profiles = d.profiles }
-        // El patrón recomendado de 7 colores se añade a quien ya tenía la app (sin tocar el activo).
-        if !profiles.contains(where: { $0.name == PresetProfile.residentName }) {
-            profiles.insert(PresetProfile.resident, at: 0)
-        }
+        // Las 5 configuraciones nuevas sustituyen a los patrones antiguos (una sola vez).
+        PresetProfile.migrate(&profiles, active: &activeProfileID)
     }
 }
 
@@ -251,7 +293,9 @@ struct SyncedSettings: Codable, Equatable {
     func apply(to s: inout AppSettings) {
         if !profiles.isEmpty { s.profiles = profiles }
         s.activeProfileID = profiles.contains { $0.id == activeProfileID } ? activeProfileID : s.profiles.first?.id
-        s.tags = tags
+        // Si otro iPad aún tiene los patrones antiguos, también se actualizan.
+        PresetProfile.migrate(&s.profiles, active: &s.activeProfileID)
+        s.tags = AppSettings.migrateTags(tags)
         if !stamps.isEmpty { s.stamps = stamps }
         s.currentStamp = s.stamps.contains(currentStamp) ? currentStamp : s.stamps[0]
     }

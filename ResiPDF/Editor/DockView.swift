@@ -63,7 +63,7 @@ struct DockView: View {
     /// Tamaño de los círculos: el preferido, o menor si no caben todos.
     private func dotSize(for area: CGSize) -> CGFloat {
         let preferred = store.settings.buttonSize.points
-        let items = CGFloat(store.settings.presets.count + 8)
+        let items = CGFloat(store.settings.presets.count + 9)
         let length = (edge.isVertical ? area.height : area.width) - 2 * Self.margin - 40
         let fit = (length - spacing * (items - 1)) / items - 6
         return max(24, min(preferred, fit))
@@ -223,21 +223,9 @@ struct DockView: View {
 
     private func presetDot(_ preset: MarkPreset, index: Int, size: CGFloat) -> some View {
         let selected = editor.tool == .preset(preset.id)
-        let color = Color(preset.color)
         let diameter = selected ? size + 4 : size - 2
         let style = editor.effectiveStyle(of: preset)
-        return ZStack {
-            if style == .highlight {
-                Circle().fill(color)
-            } else {
-                Circle().fill(Color(.systemBackground))
-                Circle().strokeBorder(color, lineWidth: 4)
-                Image(systemName: style.symbol)
-                    .font(.system(size: size * 0.36, weight: .bold))
-                    .foregroundStyle(color)
-            }
-        }
-        .frame(width: diameter, height: diameter)
+        return PresetBadge(preset: preset, style: style, size: diameter)
         .overlay(
             Circle()
                 .strokeBorder(Color.primary.opacity(selected ? 0.85 : 0), lineWidth: 2.5)
@@ -317,15 +305,34 @@ struct DockView: View {
         .accessibilityLabel(label)
     }
 
-    /// Resaltar ↔ Subrayar con los mismos colores (igual que el doble toque del Pencil).
+    /// Solo resaltar | solo subrayar, con los mismos colores (el doble toque del Pencil alterna).
     private func styleToggle(size: CGFloat) -> some View {
-        Button {
-            withAnimation(.spring(response: 0.25)) { editor.toggleStyle(store: store) }
+        let layout = edge.isVertical
+            ? AnyLayout(VStackLayout(spacing: 2))
+            : AnyLayout(HStackLayout(spacing: 2))
+        return layout {
+            modeButton(.highlight, symbol: "highlighter", label: "Solo resaltar (la idea)", size: size)
+            modeButton(.underline, symbol: "underline", label: "Solo subrayar (el concepto)", size: size)
+        }
+        .padding(2)
+        .background(Capsule().fill(Color(.tertiarySystemFill)))
+    }
+
+    private func modeButton(_ mode: MarkStyle, symbol: String, label: String, size: CGFloat) -> some View {
+        let on = editor.markMode == mode
+        return Button {
+            withAnimation(.spring(response: 0.25)) { editor.setMarkMode(mode, store: store) }
         } label: {
-            roundIcon(editor.styleSwap ? "underline" : "highlighter", selected: editor.styleSwap, size: size)
+            Image(systemName: symbol)
+                .font(.system(size: size * 0.4, weight: .semibold))
+                .foregroundStyle(on ? Color.white : Color.primary)
+                .frame(width: size, height: size)
+                .background(Circle().fill(on ? Theme.accent : Color.clear))
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(editor.styleSwap ? "Volver a resaltar" : "Subrayar con los mismos colores")
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func tagMenu(size: CGFloat) -> some View {
@@ -370,7 +377,19 @@ struct DockView: View {
         Menu {
             Section("Herramientas") {
                 toolItem(.pen, "Lápiz libre", "pencil.tip")
-                toolItem(.arrow, "Flecha", "arrow.up.right")
+                Menu {
+                    ForEach(ArrowKind.allCases) { kind in
+                        Button {
+                            store.settings.arrowKind = kind
+                            editor.select(.arrow, store: store)
+                        } label: {
+                            Label(kind.label, systemImage: kind == store.settings.arrowKind && editor.tool == .arrow
+                                  ? "checkmark" : kind.symbol)
+                        }
+                    }
+                } label: {
+                    Label("Flechas", systemImage: "arrow.up.right")
+                }
                 toolItem(.circle, "Círculo", "circle")
                 toolItem(.note, "Comentario", "text.bubble")
                 toolItem(.mask, "Tapa de autoevaluación", "rectangle.fill.on.rectangle.fill")
@@ -388,21 +407,42 @@ struct DockView: View {
                     }
                 }
             }
-            Section("Sellos") {
+            Menu {
                 ForEach(store.settings.stamps, id: \.self) { stamp in
                     Button {
                         store.settings.currentStamp = stamp
                         editor.select(.stamp, store: store)
                     } label: {
-                        Label("Sello \(stamp)", systemImage: "seal")
+                        Text("\(stamp)  \(Self.stampMeaning(stamp))")
                     }
                 }
+            } label: {
+                Label("Íconos (toca para colocar)", systemImage: "face.smiling")
             }
         } label: {
             roundIcon(secondaryToolSymbol ?? "ellipsis", selected: secondaryToolSymbol != nil, size: size)
         }
         .menuIndicator(.hidden)
         .accessibilityLabel("Más herramientas")
+    }
+
+    /// Para qué sirve cada ícono (solo una sugerencia).
+    static func stampMeaning(_ stamp: String) -> String {
+        switch stamp {
+        case "Q": return "Pregunta de examen"
+        case "❗": return "Importante"
+        case "⭐": return "Favorito"
+        case "❓": return "Duda"
+        case "✔︎": return "Ya lo domino"
+        case "⚠️": return "Complicación / alerta"
+        case "💊": return "Fármaco o dosis"
+        case "🔪": return "Técnica quirúrgica"
+        case "📌": return "Volver aquí"
+        case "🩸": return "Sangrado / irrigación"
+        case "🧠": return "Memorizar"
+        case "❤️": return "Me gusta este resumen"
+        default: return ""
+        }
     }
 
     private func place(_ e: DockEdge) {

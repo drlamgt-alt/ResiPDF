@@ -5,6 +5,7 @@ import SwiftUI
 struct SubjectsView: View {
     @ObservedObject var store: NotebookStore
     var onGo: (Int) -> Void
+    var onReveal: ((StudyMark) -> Void)? = nil
 
     @State private var expanded: Set<String> = []
     @State private var study: StudyChoice?
@@ -198,10 +199,7 @@ struct SubjectsView: View {
                         .background(Circle().fill(Color(.tertiarySystemFill)))
                 }
                 .accessibilityLabel("Investigar en otras fuentes")
-                Button("p. \(mark.pageIndex + 1)") { onGo(mark.pageIndex) }
-                    .font(.caption.weight(.semibold))
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
+                LocateButton(mark: mark) { if let onReveal { onReveal(mark) } else { onGo(mark.pageIndex) } }
             }
             // Preguntas guía: respóndelas en voz alta sin mirar (recuerdo activo).
             if !mark.text.isEmpty, mark.action != .doubt {

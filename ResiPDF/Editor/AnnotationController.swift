@@ -245,7 +245,21 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
 
     @objc private func handleMaskTap(_ g: UITapGestureRecognizer) {
         guard let view = pdfView else { return }
-        _ = toggleMask(at: g.location(in: view), in: view)
+        let p = g.location(in: view)
+        if !toggleMask(at: p, in: view) { _ = editMark(at: p, in: view) }
+    }
+
+    /// Tocar una marca ya hecha abre su panel: añadir o quitar etiquetas, cambiar color o borrarla.
+    @discardableResult
+    private func editMark(at viewPoint: CGPoint, in view: PDFView) -> Bool {
+        guard let page = view.page(for: viewPoint, nearest: false) else { return false }
+        let p = view.convert(viewPoint, to: page)
+        guard let hit = page.annotations.last(where: { a in
+            Self.groupID(of: a) != nil && a.bounds.insetBy(dx: -3, dy: -4).contains(p)
+        }), let group = Self.groupID(of: hit) else { return false }
+        let preset = store.nearestPreset(to: hit.color.withAlphaComponent(1))
+        offerTags(group: group, page: page, at: viewPoint, presetID: preset?.id, existing: AnnotationTags.tags(of: hit))
+        return true
     }
 
     @objc private func handleUndoTap() {
@@ -464,7 +478,7 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
         case .pen:
             setPreview(Self.polyline(points).cgPath)
         case .arrow:
-            setPreview(arrowPath(from: startPoint, to: end, lineWidth: preview.lineWidth).cgPath)
+            setPreview(arrowPreview(to: end).cgPath)
         case .circle:
             setPreview(UIBezierPath(ovalIn: Self.rect(startPoint, end)).cgPath)
         case .mask, .crop:
@@ -500,7 +514,7 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
             switch mode {
             case .mark, .pen, .arrow, .circle, .mask:
                 removeTempMarks()
-                _ = toggleMask(at: end, in: view)
+                if !toggleMask(at: end, in: view) { editMark(at: end, in: view) }
                 return
             default:
                 break
@@ -523,9 +537,19 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
                 add(ann, to: page, actionName: "Trazo")
             }
         case .arrow(let color):
-            let ann = makeArrow(from: startPoint, to: end, page: page, view: view, color: color,
-                                width: CGFloat(store.settings.penWidth))
-            add(ann, to: page, actionName: "Flecha")
+            let width = CGFloat(store.settings.penWidth)
+            let kind = store.settings.arrowKind
+            if kind == .curved {
+                // Flecha curva: el trazo tal cual + punta al final.
+                if let ann = makeInk(viewPoints: points + curvedHead(lineWidth: width * view.scaleFactor),
+                                     page: page, view: view, color: color, width: width) {
+                    add(ann, to: page, actionName: kind.label)
+                }
+            } else {
+                let ann = makeArrow(from: startPoint, to: end, page: page, view: view, color: color,
+                                    width: width, kind: kind)
+                add(ann, to: page, actionName: kind.label)
+            }
             editor.finishOneShot(store: store)
         case .circle(let color):
             let ann = PDFAnnotation(bounds: pageRect(startPoint, end, page: page, view: view),
@@ -600,7 +624,7 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
         let b = view.convert(end, to: page)
 
         if let selection = page.selection(from: a, to: b),
-           let text = selection.string,
+           let text = Self.snapToWords(selection, from: a, to: b, on: page).string,
            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             setPreview(nil)
             tempText = text
@@ -616,6 +640,22 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
             tempText = ""
             setPreview(Self.polyline(straightPoints(from: startPoint, to: end)).cgPath)
         }
+    }
+
+    /// Completa la primera y la última palabra: no quedan palabras cortadas a la mitad.
+    /// (Modifica y devuelve la misma selección.)
+    @discardableResult
+    static func snapToWords(_ selection: PDFSelection, from a: CGPoint, to b: CGPoint,
+                            on page: PDFPage) -> PDFSelection {
+        for p in [a, b] {
+            if let word = page.selectionForWord(at: p),
+               word.bounds(for: page).insetBy(dx: -2, dy: -2).contains(p),
+               let w = word.string, w.count <= 40,
+               w.rangeOfCharacter(from: .letters) != nil || w.rangeOfCharacter(from: .decimalDigits) != nil {
+                selection.add(word)
+            }
+        }
+        return selection
     }
 
     private func commitTextMarks(on page: PDFPage, near point: CGPoint) {
@@ -710,8 +750,53 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
         return ann
     }
 
+    /// Vista previa de la flecha según su forma.
+    private func arrowPreview(to end: CGPoint) -> UIBezierPath {
+        let w = preview.lineWidth
+        switch store.settings.arrowKind {
+        case .curved:
+            let path = Self.polyline(points)
+            let head = curvedHead(lineWidth: w)
+            if head.count == 3 {
+                path.move(to: head[0]); path.addLine(to: head[1]); path.addLine(to: head[2])
+            }
+            preview.lineDashPattern = nil
+            return path
+        case .line:
+            let path = UIBezierPath()
+            path.move(to: startPoint)
+            path.addLine(to: end)
+            preview.lineDashPattern = nil
+            return path
+        case .double:
+            let path = arrowPath(from: startPoint, to: end, lineWidth: w)
+            path.append(arrowPath(from: end, to: startPoint, lineWidth: w))
+            preview.lineDashPattern = nil
+            return path
+        case .dashed:
+            preview.lineDashPattern = [NSNumber(value: Double(w * 3)), NSNumber(value: Double(w * 2))]
+            return arrowPath(from: startPoint, to: end, lineWidth: w)
+        case .single:
+            preview.lineDashPattern = nil
+            return arrowPath(from: startPoint, to: end, lineWidth: w)
+        }
+    }
+
+    /// Punta de una flecha curva: sigue la dirección de los últimos puntos del trazo.
+    /// Devuelve [ala izquierda, punta, ala derecha] (coordenadas de la vista).
+    private func curvedHead(lineWidth: CGFloat) -> [CGPoint] {
+        guard let tip = points.last else { return [] }
+        let back = points.reversed().first { hypot($0.x - tip.x, $0.y - tip.y) > 14 } ?? points.first ?? tip
+        guard back != tip else { return [] }
+        let angle = atan2(tip.y - back.y, tip.x - back.x)
+        let head = max(12, lineWidth * 5)
+        let left = CGPoint(x: tip.x + head * cos(angle + .pi * 0.82), y: tip.y + head * sin(angle + .pi * 0.82))
+        let right = CGPoint(x: tip.x + head * cos(angle - .pi * 0.82), y: tip.y + head * sin(angle - .pi * 0.82))
+        return [left, tip, right]
+    }
+
     private func makeArrow(from s: CGPoint, to e: CGPoint, page: PDFPage, view: PDFView,
-                           color: UIColor, width: CGFloat) -> PDFAnnotation {
+                           color: UIColor, width: CGFloat, kind: ArrowKind = .single) -> PDFAnnotation {
         let a = view.convert(s, to: page)
         let b = view.convert(e, to: page)
         let pad = max(12, width * 6)
@@ -721,11 +806,16 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
         let ann = PDFAnnotation(bounds: bounds, forType: .line, withProperties: nil)
         ann.startPoint = CGPoint(x: a.x - bounds.minX, y: a.y - bounds.minY)
         ann.endPoint = CGPoint(x: b.x - bounds.minX, y: b.y - bounds.minY)
-        ann.startLineStyle = .none
-        ann.endLineStyle = .closedArrow
+        ann.startLineStyle = kind == .double ? .closedArrow : .none
+        ann.endLineStyle = kind == .line ? .none : .closedArrow
         ann.color = color
         ann.interiorColor = color
-        ann.border = Self.border(width)
+        let border = Self.border(width)
+        if kind == .dashed {
+            border.style = .dashed
+            border.dashPattern = [width * 3, width * 2]
+        }
+        ann.border = border
         ann.userName = "ResiPDF"
         return ann
     }
@@ -778,14 +868,22 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
 
     // MARK: - Etiquetas (Dx, Tx, Cx…)
 
-    private func offerTags(group: String, page: PDFPage, at viewPoint: CGPoint) {
-        var presetID: UUID?
-        if case .mark(let preset) = mode { presetID = preset.id }
-        var request = TagRequest(groupID: group, point: viewPoint, tags: []) { [weak self] tags in
+    private func offerTags(group: String, page: PDFPage, at viewPoint: CGPoint,
+                           presetID knownPreset: UUID? = nil, existing: [String] = []) {
+        var presetID = knownPreset
+        if presetID == nil, case .mark(let preset) = mode { presetID = preset.id }
+        var request = TagRequest(groupID: group, point: viewPoint, tags: existing) { [weak self] tags in
             self?.setTags(tags, group: group, page: page)
         }
         request.presetID = presetID
-        request.recolor = { [weak self] preset in self?.restyle(group: group, page: page, to: preset) }
+        // Rectángulo de la marca en la vista: el panel sale por encima y deja ver lo marcado.
+        if let view = pdfView {
+            let members = page.annotations.filter { Self.groupID(of: $0) == group }
+            let union = members.reduce(CGRect.null) { $0.union($1.bounds) }
+            if !union.isNull { request.anchor = view.convert(union, from: page) }
+        }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        request.recolor ={ [weak self] preset in self?.restyle(group: group, page: page, to: preset) }
         request.delete = { [weak self] in
             guard let self else { return }
             let members = page.annotations.filter { Self.groupID(of: $0) == group }

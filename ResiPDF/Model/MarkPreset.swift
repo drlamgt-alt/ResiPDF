@@ -28,7 +28,7 @@ enum MarkStyle: String, Codable, CaseIterable, Identifiable {
 /// Qué harás con lo marcado al repasar. Es el corazón del sistema:
 /// el color indica una ACCIÓN de estudio, no solo un tema (ver GUIA_ESTUDIO.md).
 enum ReviewAction: String, Codable, CaseIterable, Identifiable {
-    case summary, question, memorize, connect, doubt, none
+    case summary, question, memorize, connect, doubt, research, none
 
     var id: String { rawValue }
 
@@ -39,6 +39,7 @@ enum ReviewAction: String, Codable, CaseIterable, Identifiable {
         case .memorize: return "Memorizar literal"
         case .connect: return "Conexión"
         case .doubt: return "No lo entendí"
+        case .research: return "Buscar más"
         case .none: return "Sin acción"
         }
     }
@@ -51,6 +52,7 @@ enum ReviewAction: String, Codable, CaseIterable, Identifiable {
         case .memorize: return "Se tapa en modo examen"
         case .connect: return "Únelo con una flecha"
         case .doubt: return "Va a la lista de dudas"
+        case .research: return "Va a la lista para investigar"
         case .none: return "Solo marca"
         }
     }
@@ -62,6 +64,7 @@ enum ReviewAction: String, Codable, CaseIterable, Identifiable {
         case .memorize: return "brain.head.profile"
         case .connect: return "link"
         case .doubt: return "questionmark.circle"
+        case .research: return "magnifyingglass"
         case .none: return "circle.dashed"
         }
     }
@@ -74,11 +77,24 @@ enum ReviewAction: String, Codable, CaseIterable, Identifiable {
         case .memorize: return "Para memorizar"
         case .connect: return "Conexiones"
         case .doubt: return "Dudas"
+        case .research: return "Buscar más"
         case .none: return "Otras marcas"
         }
     }
 
     var order: Int { ReviewAction.allCases.firstIndex(of: self) ?? 99 }
+
+    /// Etiquetas que también mandan una marca a una lista (aunque su color sea otro).
+    /// Ej.: un resaltado de Anatomía con la etiqueta «Pregunta de examen» va a las preguntas.
+    static func fromTag(_ tag: String) -> ReviewAction? {
+        let t = tag.lowercased().folding(options: .diacriticInsensitive, locale: nil)
+        if t.contains("pregunta") || t == "qx" { return .question }
+        if t.contains("memoriz") || t.contains("dosis") { return .memorize }
+        if t.contains("buscar") || t.contains("investig") { return .research }
+        if t.contains("idea") { return .summary }
+        if t.contains("duda") || t.contains("no entend") { return .doubt }
+        return nil
+    }
 }
 
 /// Un marcador: color + estilo + significado + acción de repaso.
@@ -90,20 +106,34 @@ struct MarkPreset: Identifiable, Codable, Equatable, Hashable {
     var action: ReviewAction
     /// Qué va con este color, explicado en una frase (se muestra en la leyenda).
     var detail: String
+    /// Letra que se ve dentro del círculo (A = Anatomía, F = Farmacología…). Vacía = inicial del nombre.
+    /// Si empieza con «sf:» es un símbolo (ej. «sf:questionmark»).
+    var letter: String
 
     var color: UIColor { UIColor(hex: hex) }
 
+    /// Lo que se dibuja dentro del círculo.
+    var badge: String {
+        let l = letter.trimmingCharacters(in: .whitespaces)
+        if !l.isEmpty { return l }
+        return name.first.map { String($0).uppercased() } ?? "•"
+    }
+
+    /// Símbolo del sistema en lugar de letra (ej. el signo de pregunta de «Buscar más»).
+    var badgeSymbol: String? { badge.hasPrefix("sf:") ? String(badge.dropFirst(3)) : nil }
+
     init(id: UUID = UUID(), name: String, hex: String, style: MarkStyle,
-         action: ReviewAction = .none, detail: String = "") {
+         action: ReviewAction = .none, detail: String = "", letter: String = "") {
         self.id = id
         self.name = name
         self.hex = hex
         self.style = style
         self.action = action
         self.detail = detail
+        self.letter = letter
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, hex, style, action, detail }
+    enum CodingKeys: String, CodingKey { case id, name, hex, style, action, detail, letter }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -113,6 +143,7 @@ struct MarkPreset: Identifiable, Codable, Equatable, Hashable {
         style = (try? c.decode(MarkStyle.self, forKey: .style)) ?? .highlight
         action = (try? c.decode(ReviewAction.self, forKey: .action)) ?? .none
         detail = (try? c.decode(String.self, forKey: .detail)) ?? ""
+        letter = (try? c.decode(String.self, forKey: .letter)) ?? ""
     }
 }
 
@@ -124,86 +155,97 @@ struct PresetProfile: Identifiable, Codable, Equatable, Hashable {
 }
 
 extension PresetProfile {
-    /// Patrones predefinidos. El primero es el recomendado.
-    static var builtIn: [PresetProfile] { [resident, activeStudy, surgery, anatomy, clinical] }
+    /// Las 5 configuraciones de colores. Todas tienen los MISMOS apartados (10 + 2 libres),
+    /// solo cambian los colores. Todo se puede editar en Preferencias › Colores.
+    static var builtIn: [PresetProfile] { [resident, pastel, contrast, colorBlind, night] }
 
-    static let residentName = "Residente de cirugía (7 colores)"
+    static let residentName = "Residente de cirugía"
+    /// Patrones de versiones anteriores: se sustituyen por los nuevos una sola vez.
+    static let legacyNames: Set<String> = [
+        "Residente de cirugía (7 colores)", "Estudio activo (5 colores)", "Cirugía por tema (9 colores)",
+        "Atlas de anatomía", "Clínico (8 colores)",
+    ]
 
-    /// Recomendado: 7 colores. Cada color es una ACCIÓN de repaso (qué harás con eso),
-    /// no un tema: subrayar solo ayuda si después te obliga a recordar (Dunlosky 2013,
-    /// efecto de evocación de Roediger y Karpicke 2006). Los temas (Dx, Tx, Cx…) van en etiquetas.
-    /// Los 5 primeros son los de uso diario; los 2 últimos, de uso ocasional.
+    /// Apartados comunes a las 5 configuraciones.
+    private struct Slot {
+        let name: String
+        let letter: String
+        let action: ReviewAction
+        let detail: String
+    }
+
+    private static let slots: [Slot] = [
+        Slot(name: "Conceptos clave", letter: "C", action: .summary,
+             detail: "La idea central del párrafo: lo que dirías si te preguntan «¿de qué trata?»."),
+        Slot(name: "Epidemiología", letter: "E", action: .summary,
+             detail: "Frecuencia, factores de riesgo, edad, sexo y mortalidad."),
+        Slot(name: "Anatomía", letter: "A", action: .summary,
+             detail: "Relaciones, irrigación, inervación, reparos y planos."),
+        Slot(name: "Fisiopatología", letter: "Fp", action: .summary,
+             detail: "Por qué pasa: el mecanismo de la enfermedad."),
+        Slot(name: "Farmacología", letter: "F", action: .memorize,
+             detail: "Fármacos, dosis, vías, efectos adversos e interacciones."),
+        Slot(name: "Técnica quirúrgica", letter: "T", action: .summary,
+             detail: "Abordaje, pasos, tiempos quirúrgicos y trucos."),
+        Slot(name: "Clasificaciones", letter: "Cl", action: .memorize,
+             detail: "Escalas, grados y criterios: van al pie de la letra."),
+        Slot(name: "Tratamientos", letter: "Tx", action: .summary,
+             detail: "Conducta médica y quirúrgica, indicaciones y contraindicaciones."),
+        Slot(name: "No entendí", letter: "N", action: .doubt,
+             detail: "Para preguntar al adjunto o repasar. Va a la lista de dudas."),
+        Slot(name: "Buscar más", letter: "sf:questionmark", action: .research,
+             detail: "Para investigar en otras fuentes (StatPearls, PubMed…)."),
+        Slot(name: "Color libre 1", letter: "1", action: .summary,
+             detail: "Ponle el nombre que quieras (ej. «Dosis de fármacos») en Preferencias › Colores."),
+        Slot(name: "Color libre 2", letter: "2", action: .summary,
+             detail: "Ponle el nombre que quieras en Preferencias › Colores."),
+    ]
+
+    private static func make(_ name: String, _ hexes: [String]) -> PresetProfile {
+        PresetProfile(name: name, presets: zip(slots, hexes).map { pair in
+            MarkPreset(name: pair.0.name, hex: pair.1, style: .highlight, action: pair.0.action,
+                       detail: pair.0.detail, letter: pair.0.letter)
+        })
+    }
+
+    /// Colores vivos de resaltador.
     static var resident: PresetProfile {
-        PresetProfile(name: residentName, presets: [
-            MarkPreset(name: "Idea principal", hex: "#FFC94D", style: .highlight, action: .summary,
-                       detail: "Lo esencial del párrafo: lo que dirías si te preguntan «¿de qué trata?». Máximo una por párrafo."),
-            MarkPreset(name: "Pregunta de examen", hex: "#B9A6FF", style: .highlight, action: .question,
-                       detail: "Lo que te preguntarían en el examen o en el pase de visita. Va a la guía de estudio y a Anki."),
-            MarkPreset(name: "Memorizar exacto", hex: "#FF5A5F", style: .underline, action: .memorize,
-                       detail: "Cifras, dosis, criterios, escalas y clasificaciones: lo que hay que saber al pie de la letra."),
-            MarkPreset(name: "Conducta y tratamiento", hex: "#5FCB8D", style: .highlight, action: .connect,
-                       detail: "Qué haces con el paciente: indicación quirúrgica, técnica, manejo. Únelo con lo que ya sabes."),
-            MarkPreset(name: "Definición", hex: "#6FB7FF", style: .underline, action: .summary,
-                       detail: "Definiciones y conceptos base que sostienen el tema."),
-            MarkPreset(name: "Alerta clínica", hex: "#FF9F43", style: .box, action: .memorize,
-                       detail: "Complicaciones, contraindicaciones y errores graves: lo que no puedes olvidar en quirófano."),
-            MarkPreset(name: "No lo entendí", hex: "#A1A1AA", style: .underline, action: .doubt,
-                       detail: "Para preguntar al adjunto o revisar en otra fuente. Va a la lista de dudas."),
-        ])
+        make(residentName, ["#FFC94D", "#FFB067", "#FF5A5F", "#B9A6FF", "#2EC4B6", "#6FD49A",
+                            "#FF9ECF", "#7CC4FF", "#A1A1AA", "#C9A27A", "#9AD34B", "#5B8DEF"])
     }
 
-    /// Recomendado: 5 colores, cada uno ligado a una acción de repaso.
-    /// El tema clínico (Dx, Tx, Cx…) va en etiquetas, no en más colores.
-    static var activeStudy: PresetProfile {
-        PresetProfile(name: "Estudio activo (5 colores)", presets: [
-            MarkPreset(name: "Idea principal", hex: "#FFC94D", style: .highlight, action: .summary),
-            MarkPreset(name: "Pregunta de examen", hex: "#B9A6FF", style: .highlight, action: .question),
-            MarkPreset(name: "Memorizar literal", hex: "#FF5A5F", style: .underline, action: .memorize),
-            MarkPreset(name: "Conexión", hex: "#6FD49A", style: .highlight, action: .connect),
-            MarkPreset(name: "No lo entendí", hex: "#A1A1AA", style: .underline, action: .doubt),
-        ])
+    /// Tonos suaves, para páginas más limpias.
+    static var pastel: PresetProfile {
+        make("Pastel suave", ["#FFE08A", "#FFD1A8", "#FFB3B5", "#D9CCFF", "#A8E6DF", "#BDEBCB",
+                              "#FFCCE5", "#BFE0FF", "#D4D4D8", "#E3CDB4", "#CDEB9F", "#A9C2F5"])
     }
 
-    /// Libros de cirugía por tema (Schwartz, Sabiston, manuales).
-    static var surgery: PresetProfile {
-        PresetProfile(name: "Cirugía por tema (9 colores)", presets: [
-            MarkPreset(name: "Concepto clave", hex: "#FFC94D", style: .highlight, action: .summary),
-            MarkPreset(name: "Pregunta de examen", hex: "#B9A6FF", style: .highlight, action: .question),
-            MarkPreset(name: "Indicación quirúrgica", hex: "#6FD49A", style: .highlight, action: .summary),
-            MarkPreset(name: "Técnica y pasos", hex: "#7CC4FF", style: .highlight, action: .summary),
-            MarkPreset(name: "Anatomía quirúrgica", hex: "#FFB067", style: .highlight, action: .summary),
-            MarkPreset(name: "Clasificaciones y escalas", hex: "#FF9ECF", style: .highlight, action: .memorize),
-            MarkPreset(name: "Complicaciones", hex: "#FF5A5F", style: .underline, action: .question),
-            MarkPreset(name: "Cifras, dosis y tiempos", hex: "#2EC4B6", style: .underline, action: .memorize),
-            MarkPreset(name: "No lo entendí", hex: "#A1A1AA", style: .underline, action: .doubt),
-        ])
+    /// Colores intensos que se distinguen con mala luz o en libros con fondo gris.
+    static var contrast: PresetProfile {
+        make("Alto contraste", ["#FFD400", "#FF8C00", "#E10600", "#8A2BE2", "#00A6A6", "#00B140",
+                                "#FF1493", "#0077FF", "#6B7280", "#8B5A2B", "#7FBA00", "#1F3FBF"])
     }
 
-    /// Atlas: código de color clásico de las láminas.
-    static var anatomy: PresetProfile {
-        PresetProfile(name: "Atlas de anatomía", presets: [
-            MarkPreset(name: "Arteria", hex: "#FF5A5F", style: .highlight, action: .memorize),
-            MarkPreset(name: "Vena", hex: "#7CC4FF", style: .highlight, action: .memorize),
-            MarkPreset(name: "Nervio (no lesionar)", hex: "#FFC94D", style: .highlight, action: .memorize),
-            MarkPreset(name: "Linfático", hex: "#6FD49A", style: .highlight, action: .memorize),
-            MarkPreset(name: "Plano o reparo", hex: "#FFB067", style: .highlight, action: .summary),
-            MarkPreset(name: "Pregunta de examen", hex: "#B9A6FF", style: .highlight, action: .question),
-            MarkPreset(name: "No lo entendí", hex: "#A1A1AA", style: .underline, action: .doubt),
-        ])
+    /// Paleta de Okabe-Ito: se distingue con daltonismo rojo-verde.
+    static var colorBlind: PresetProfile {
+        make("Apto para daltonismo", ["#F0E442", "#E69F00", "#D55E00", "#CC79A7", "#009E73", "#56B4E9",
+                                      "#B07AA1", "#0072B2", "#999999", "#8C6D31", "#BCBD22", "#332288"])
     }
 
-    /// Materias clínicas.
-    static var clinical: PresetProfile {
-        PresetProfile(name: "Clínico (8 colores)", presets: [
-            MarkPreset(name: "Concepto clave", hex: "#FFC94D", style: .highlight, action: .summary),
-            MarkPreset(name: "Pregunta de examen", hex: "#B9A6FF", style: .highlight, action: .question),
-            MarkPreset(name: "Diagnóstico", hex: "#6FD49A", style: .highlight, action: .summary),
-            MarkPreset(name: "Tratamiento", hex: "#7CC4FF", style: .highlight, action: .summary),
-            MarkPreset(name: "Cuadro clínico", hex: "#FF9ECF", style: .highlight, action: .summary),
-            MarkPreset(name: "Epidemiología", hex: "#FFB067", style: .underline, action: .summary),
-            MarkPreset(name: "Cifras y dosis", hex: "#FF5A5F", style: .underline, action: .memorize),
-            MarkPreset(name: "No lo entendí", hex: "#A1A1AA", style: .underline, action: .doubt),
-        ])
+    /// Para leer de noche: tonos brillantes que resaltan sobre fondo oscuro.
+    static var night: PresetProfile {
+        make("Lectura nocturna", ["#FFE066", "#FFA94D", "#FF6B6B", "#C3A6FF", "#38D9A9", "#8CE99A",
+                                  "#F783AC", "#74C0FC", "#ADB5BD", "#E0B98A", "#C0EB75", "#91A7FF"])
+    }
+
+    /// Cambia los patrones antiguos por las 5 configuraciones nuevas (una sola vez).
+    /// Los patrones que creaste tú se conservan.
+    static func migrate(_ profiles: inout [PresetProfile], active: inout UUID?) {
+        guard !profiles.contains(where: { $0.name == residentName }) else { return }
+        profiles.removeAll { legacyNames.contains($0.name) }
+        let fresh = builtIn
+        profiles.insert(contentsOf: fresh, at: 0)
+        active = fresh[0].id
     }
 }
 

@@ -21,6 +21,8 @@ struct TagRequest: Identifiable {
     let groupID: String
     /// Punto en coordenadas de la vista PDF donde mostrar la barra.
     let point: CGPoint
+    /// Rectángulo de la marca en la vista: el panel sale ENCIMA para que se vea lo marcado.
+    var anchor: CGRect = .null
     var tags: [String]
     let apply: ([String]) -> Void
     /// Marcador con el que se hizo (para resaltarlo en la barra).
@@ -29,6 +31,14 @@ struct TagRequest: Identifiable {
     var recolor: ((MarkPreset) -> Void)? = nil
     /// Borra la marca recién hecha.
     var delete: (() -> Void)? = nil
+}
+
+/// Ir a una marca concreta del libro (desde las dudas, ideas y preguntas del cuaderno).
+struct RevealRequest: Identifiable, Equatable {
+    let id = UUID()
+    let pageIndex: Int
+    let text: String
+    let y: Double
 }
 
 /// Estado del editor de un documento (herramienta activa, color, avisos, página).
@@ -45,8 +55,12 @@ final class EditorState: ObservableObject {
     /// Columna grande de colores en el lado de la mano libre (Pencil quieto o acción del Pencil).
     @Published var handPaletteVisible = false
     @Published var dockCollapsed = false
-    /// Doble toque del Pencil: el mismo color pasa de resaltar a subrayar (y al revés).
-    @Published var styleSwap = false
+    /// Solo resaltar o solo subrayar, con el MISMO color. El doble toque del Pencil alterna.
+    /// Resaltado = la idea; subrayado = el concepto (las tarjetas los emparejan).
+    @Published var markMode: MarkStyle = .highlight
+    var styleSwap: Bool { markMode == .underline }
+    /// Marca a la que hay que llevar la vista (desde el cuaderno). Se ilumina un momento.
+    @Published var revealRequest: RevealRequest?
     @Published var currentPageIndex = 0
     @Published var currentPageIsFavorite = false
     /// Aumenta cada vez que cambian las anotaciones (para refrescar listas).
@@ -75,7 +89,7 @@ final class EditorState: ObservableObject {
             message = "\(p.name) · \(p.action.destination)"
         case .navigate: message = "Navegar (el Pencil no anota)"
         case .pen: message = "Lápiz libre"
-        case .arrow: message = "Flecha"
+        case .arrow: message = store.settings.arrowKind.label
         case .circle: message = "Círculo"
         case .note: message = "Comentario: toca donde quieras"
         case .stamp: message = "Sello «\(store.settings.currentStamp)»: toca para colocar"
@@ -118,22 +132,32 @@ final class EditorState: ObservableObject {
 
     /// Estilo con el que se marca de verdad (teniendo en cuenta el doble toque).
     func effectiveStyle(of preset: MarkPreset) -> MarkStyle {
-        guard styleSwap else { return preset.style }
         switch preset.style {
-        case .highlight: return .underline
-        case .underline: return .highlight
+        case .highlight, .underline: return markMode
         default: return preset.style
         }
     }
 
     func toggleStyle(store: SettingsStore) {
+        setMarkMode(markMode == .highlight ? .underline : .highlight, store: store)
+    }
+
+    /// Solo resaltar / solo subrayar.
+    func setMarkMode(_ mode: MarkStyle, store: SettingsStore) {
         if case .preset = tool {} else { selectFirstPreset(store: store) }
-        styleSwap.toggle()
+        markMode = mode
+        UISelectionFeedbackGenerator().selectionChanged()
+        let what = mode == .underline ? "Solo subrayar (el concepto)" : "Solo resaltar (la idea)"
         if case .preset(let id) = tool, let p = store.preset(id: id) {
-            showToast("\(effectiveStyle(of: p).label) · \(p.name)")
+            showToast("\(what) · \(p.name)")
         } else {
-            showToast(styleSwap ? "Subrayar con el mismo color" : "Resaltar con el mismo color")
+            showToast(what)
         }
+    }
+
+    /// Lleva la vista a una marca del libro y la ilumina (desde el cuaderno).
+    func reveal(pageIndex: Int, text: String, y: Double) {
+        revealRequest = RevealRequest(pageIndex: pageIndex, text: text, y: y)
     }
 
     /// Tras una flecha, círculo, sello o comentario, vuelve al marcador que se estaba usando.

@@ -100,6 +100,8 @@ enum Subjects {
     /// Materia de una marca: primero sus etiquetas, luego el tema del índice,
     /// luego la materia del libro, y si no, «General».
     static func classify(_ mark: StudyMark, bookDefault: String? = nil) -> Subject {
+        // El color manda (Anatomía, Farmacología, Epidemiología…); luego etiquetas y tema.
+        if let s = match(mark.group.lowercased()) { return s }
         let tags = mark.tags.joined(separator: " ").lowercased()
         if let s = match(tags) { return s }
         if let s = match(mark.topic.lowercased()) { return s }

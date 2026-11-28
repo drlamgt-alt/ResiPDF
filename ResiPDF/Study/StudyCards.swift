@@ -45,11 +45,49 @@ enum StudyCards {
     static let cardActions: Set<ReviewAction> = [.question, .memorize, .summary, .connect]
 
     static func cards(for notebook: Notebook) -> [Flashcard] {
-        notebook.studyMarks.compactMap { card(from: $0, bookDefault: notebook.subject) }
+        let marks = notebook.studyMarks
+        return pairCards(marks, bookDefault: notebook.subject)
+            + marks.compactMap { card(from: $0, bookDefault: notebook.subject) }
+    }
+
+    /// Acción con la que se hace la tarjeta: la del color, o la de una etiqueta
+    /// («Pregunta de examen», «Memorizar»…) si el color no da tarjeta.
+    static func cardAction(of mark: StudyMark) -> ReviewAction? {
+        let fromTags = mark.tags.compactMap(ReviewAction.fromTag)
+        if let q = fromTags.first(where: { $0 == .question || $0 == .memorize }) { return q }
+        if let a = mark.action, cardActions.contains(a) { return a }
+        return fromTags.first { cardActions.contains($0) }
+    }
+
+    /// Tarjetas «concepto → idea»: lo SUBRAYADO es el concepto y lo RESALTADO cerca es la idea.
+    /// Frente: el concepto. Respuesta: la idea resaltada justo después (misma página, más abajo).
+    static func pairCards(_ marks: [StudyMark], bookDefault: String? = nil) -> [Flashcard] {
+        let byPage = Dictionary(grouping: marks, by: \.pageIndex)
+        var out: [Flashcard] = []
+        for (_, pageMarks) in byPage {
+            let concepts = pageMarks.filter { $0.kind == "Subrayado" && $0.text.count >= 2 }
+            let ideas = pageMarks.filter { $0.kind == "Resaltado" && $0.text.count >= 8 }
+            for concept in concepts {
+                // La idea más cercana por debajo (o en el mismo renglón), a menos de ~10 renglones.
+                let candidates = ideas.filter { concept.y - $0.y > -14 && concept.y - $0.y < 160 }
+                guard let idea = candidates.min(by: { abs(concept.y - $0.y) < abs(concept.y - $1.y) }) else { continue }
+                let term = concept.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                var answer = idea.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if answer.count > 420 { answer = String(answer.prefix(420)) + "…" }
+                out.append(Flashcard(id: "par-" + concept.id, action: .question, topic: concept.topic,
+                                     pageIndex: concept.pageIndex, hex: concept.hex,
+                                     tags: Array(Set(concept.tags + idea.tags)).sorted(),
+                                     front: "Concepto: «\(term)»\n¿Cuál es la idea clave?",
+                                     answer: answer,
+                                     back: idea.context.isEmpty ? answer : idea.context,
+                                     subjectID: Subjects.classify(concept, bookDefault: bookDefault).id))
+            }
+        }
+        return out.sorted { $0.pageIndex < $1.pageIndex }
     }
 
     static func card(from mark: StudyMark, bookDefault: String? = nil) -> Flashcard? {
-        guard let action = mark.action, cardActions.contains(action) else { return nil }
+        guard let action = cardAction(of: mark) else { return nil }
         let text = mark.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.count >= 2 else { return nil }
         let context = mark.context.trimmingCharacters(in: .whitespacesAndNewlines)

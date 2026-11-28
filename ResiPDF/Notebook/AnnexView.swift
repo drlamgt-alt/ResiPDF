@@ -7,10 +7,19 @@ struct AnnexView: View {
     let presets: [MarkPreset]
     let onGo: (Int) -> Void
     let onInsert: (NotebookFigure) -> Void
+    var onReveal: ((StudyMark) -> Void)? = nil
 
+    /// Marcas del anexo: por su color o por sus etiquetas («Pregunta de examen», «Memorizar»…).
+    /// Las dudas incluyen también lo marcado como «Buscar más».
     static func entries(_ kind: AnnexKind, in marks: [StudyMark]) -> [StudyMark] {
-        marks.filter { $0.action == kind.action && !$0.group.hasPrefix("Sello") && $0.group != "Comentarios" }
-            .sorted { $0.pageIndex < $1.pageIndex }
+        guard let target = kind.action else { return [] }
+        return marks.filter { m in
+            guard !m.group.hasPrefix("Sello"), m.group != "Comentarios" else { return false }
+            let actions = Set([m.action].compactMap { $0 } + m.tags.compactMap(ReviewAction.fromTag))
+            if actions.contains(target) { return true }
+            return target == .doubt && actions.contains(.research)
+        }
+        .sorted { ($0.pageIndex, -$0.y) < ($1.pageIndex, -$1.y) }
     }
 
     private var entries: [StudyMark] { Self.entries(kind, in: store.marks) }
@@ -74,10 +83,7 @@ struct AnnexView: View {
                             .foregroundStyle(.primary)
                             .textSelection(.enabled)
                         HStack(spacing: 6) {
-                            Button("p. \(item.pageIndex + 1)") { onGo(item.pageIndex) }
-                                .font(.caption.weight(.semibold))
-                                .buttonStyle(.bordered)
-                                .controlSize(.mini)
+                            LocateButton(mark: item) { if let onReveal { onReveal(item) } else { onGo(item.pageIndex) } }
                             ForEach(item.tags, id: \.self) { tag in
                                 Text(tag)
                                     .font(.caption2.weight(.semibold))

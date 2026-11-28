@@ -329,9 +329,9 @@ struct NotebookView: View {
     private var content: some View {
         switch section {
         case .guide?:
-            StudyGuideView(store: store, standalone: standalone, onGo: goToBookPage)
+            StudyGuideView(store: store, standalone: standalone, onGo: goToBookPage, onReveal: revealMark)
         case .subjects?:
-            SubjectsView(store: store, onGo: goToBookPage)
+            SubjectsView(store: store, onGo: goToBookPage, onReveal: revealMark)
         case .overview?:
             PagesOverview(store: store, onOpen: { section = .page($0) }, onRename: startRename)
         case .page(let id)?:
@@ -349,7 +349,7 @@ struct NotebookView: View {
                 }
         case .annex(let kind)?:
             AnnexView(kind: kind, store: store, presets: settings.settings.presets,
-                      onGo: goToBookPage, onInsert: insertFigure)
+                      onGo: goToBookPage, onInsert: insertFigure, onReveal: revealMark)
         case nil:
             Color.clear
         }
@@ -398,6 +398,20 @@ struct NotebookView: View {
         }
         if fullScreen { withAnimation { fullScreen = false } }
         editor.go(to: page)
+    }
+
+    /// Lleva al libro y deja la marca iluminada (dudas, ideas, preguntas…).
+    private func revealMark(_ mark: StudyMark) {
+        guard let pdf, pdf.page(at: mark.pageIndex) != nil else {
+            editor.showToast("Abre el libro para ir a la p. \(mark.pageIndex + 1)")
+            return
+        }
+        let wasFull = fullScreen
+        if wasFull { withAnimation { fullScreen = false } }
+        // Espera a que el cuaderno deje sitio al libro antes de iluminar.
+        DispatchQueue.main.asyncAfter(deadline: .now() + (wasFull ? 0.4 : 0.05)) {
+            editor.reveal(pageIndex: mark.pageIndex, text: mark.text, y: mark.y)
+        }
     }
 
     private func insertFigure(_ figure: NotebookFigure) {

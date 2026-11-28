@@ -21,6 +21,13 @@ struct EditorView: View {
     @State private var showOnboarding = false
     @State private var showMethod = false
     @State private var demoCards = false
+    // OCR de libros escaneados
+    @State private var showOCR = false
+    @State private var scannedBook = false
+    @State private var ocrBook: OpenedBook?
+    // Panel de etiquetas
+    @State private var tagBarSize: CGSize = .zero
+    @State private var tagTouches = 0
 
     // Cuaderno del libro
     @StateObject private var notebook: NotebookStore
@@ -73,6 +80,8 @@ struct EditorView: View {
             Text("Hojas para escribir con el Pencil (plantilla Cornell) y anexos que se llenan solos con tus preguntas de examen, lo que hay que memorizar, figuras recortadas y dudas.")
         }
         .overlay(alignment: .top) { toastView }
+        .overlay(alignment: .top) { scannedBanner }
+        .animation(.spring(response: 0.35), value: scannedBook)
         .animation(.easeOut(duration: 0.2), value: editor.toast)
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: showSidebar)
         .toolbar { toolbarContent }
@@ -121,12 +130,12 @@ struct EditorView: View {
         } message: {
             Text("El libro tiene \(document.pdf.pageCount) páginas.")
         }
-        .task(id: editor.tagRequest?.id) {
-            // La barra de etiquetas se cierra sola si no se usa.
+        .task(id: "\(editor.tagRequest?.id.uuidString ?? "-")#\(tagTouches)") {
+            // La barra de etiquetas se cierra sola si no se usa (cada toque reinicia la cuenta).
             guard let id = editor.tagRequest?.id else { return }
             // En el modo de capturas se deja visible para poder fotografiarla.
             if ProcessInfo.processInfo.arguments.contains("-demoTags") { return }
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
             if editor.tagRequest?.id == id { withAnimation { editor.tagRequest = nil } }
         }
         .onAppear {
@@ -155,6 +164,27 @@ struct EditorView: View {
         .onDisappear { notebook.saveNow() }
         .onChange(of: editor.currentPageIndex) { _, page in
             BookShelf.shared.updatePage(bookName, page)
+        }
+        .onChange(of: editor.revealRequest) { _, request in
+            guard let request, let view = editor.pdfView else { return }
+            MarkLocator.reveal(request, in: view)
+        }
+        .sheet(isPresented: $showOCR) {
+            OCRSheet(pdf: document.pdf, bookName: bookName) { url in
+                showOCR = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { openOCRCopy(url) }
+            }
+        }
+        .fullScreenCover(item: $ocrBook) { book in
+            BookEditorCover(book: book) { ocrBook = nil }
+                .environmentObject(store)
+        }
+        .task {
+            // Libro escaneado (sin texto): se ofrece crear una copia con texto reconocido.
+            guard !ProcessInfo.processInfo.arguments.contains("-demo"),
+                  OCRMaker.looksScanned(document.pdf), !bookName.hasSuffix(OCRMaker.suffix) else { return }
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            scannedBook = true
         }
         .onChange(of: store.settings.activeProfileID) { _, _ in
             editor.selectFirstPreset(store: store)
@@ -243,11 +273,15 @@ struct EditorView: View {
         ZStack {
             if let request = editor.tagRequest {
                 GeometryReader { geo in
-                    TagBar(request: request, tags: store.settings.tags) {
+                    TagBar(request: request, tags: store.settings.tags,
+                           onInteract: { tagTouches += 1 }) {
                         withAnimation { editor.tagRequest = nil }
                     }
-                    .position(x: min(max(request.point.x, 170), max(geo.size.width - 170, 170)),
-                              y: request.point.y > 140 ? request.point.y - 72 : request.point.y + 72)
+                    .background(GeometryReader { g in
+                        Color.clear.onAppear { tagBarSize = g.size }
+                            .onChange(of: g.size) { _, s in tagBarSize = s }
+                    })
+                    .position(tagBarPosition(request, in: geo.size))
                 }
                 .transition(.opacity.combined(with: .scale(scale: 0.9)))
                 .id(request.id)
@@ -279,6 +313,58 @@ struct EditorView: View {
         .buttonStyle(.plain)
         .padding(12)
         .accessibilityLabel("Página \(editor.currentPageIndex + 1) de \(document.pdf.pageCount). Ir a otra página")
+    }
+
+    /// El panel de etiquetas va ENCIMA de lo marcado, con aire, para ver qué acabas de marcar.
+    /// Si no cabe arriba, va debajo; nunca encima del texto marcado.
+    private func tagBarPosition(_ request: TagRequest, in area: CGSize) -> CGPoint {
+        let size = tagBarSize == .zero ? CGSize(width: 520, height: 150) : tagBarSize
+        let gap: CGFloat = 28
+        let anchor = request.anchor.isNull
+            ? CGRect(origin: request.point, size: .zero).insetBy(dx: 0, dy: -12)
+            : request.anchor
+        let x = min(max(anchor.midX, size.width / 2 + 8), max(area.width - size.width / 2 - 8, size.width / 2 + 8))
+        let above = anchor.minY - gap - size.height / 2
+        if above - size.height / 2 > 8 { return CGPoint(x: x, y: above) }
+        let below = anchor.maxY + gap + size.height / 2
+        return CGPoint(x: x, y: min(below, area.height - size.height / 2 - 8))
+    }
+
+    /// Aviso para libros escaneados: crear una copia con texto para poder subrayar y buscar.
+    @ViewBuilder
+    private var scannedBanner: some View {
+        if scannedBook {
+            HStack(spacing: 10) {
+                Image(systemName: "text.viewfinder").font(.title3).foregroundStyle(Theme.accent)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Este libro es escaneado").font(.subheadline.weight(.semibold))
+                    Text("Crea una copia con el texto reconocido para subrayar y buscar. El original no se toca.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Button("Crear copia") { scannedBook = false; showOCR = true }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                Button { withAnimation { scannedBook = false } } label: {
+                    Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Cerrar aviso")
+            }
+            .padding(12)
+            .frame(maxWidth: 560)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+            .padding(.top, 52)
+            .transition(.move(edge: .top).combined(with: .opacity))
+        }
+    }
+
+    private func openOCRCopy(_ url: URL) {
+        notebook.saveNow()
+        switch BookOpener.open(url) {
+        case .success(let book): ocrBook = book
+        case .failure(let error): editor.showToast(error.message)
+        }
     }
 
     @ViewBuilder
@@ -350,6 +436,9 @@ struct EditorView: View {
                     showSidebar = true
                 } label: {
                     Label("Ver y exportar marcas", systemImage: "list.bullet.rectangle")
+                }
+                Button { showOCR = true } label: {
+                    Label("Reconocer texto (OCR) en una copia…", systemImage: "text.viewfinder")
                 }
                 Button { showLibrary = true } label: {
                     Label("Mis cuadernos", systemImage: "books.vertical")

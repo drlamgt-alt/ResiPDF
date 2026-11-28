@@ -348,6 +348,10 @@ struct PresetSwatch: View {
     var size: CGFloat = 30
 
     var body: some View {
+        PresetBadge(preset: preset, size: size)
+    }
+
+    private var oldBody: some View {
         ZStack {
             if preset.style == .highlight {
                 Circle().fill(Color(preset.color))
@@ -401,8 +405,18 @@ struct PresetEditor: View {
                 TextField("Ej. Pregunta de examen", text: $preset.name)
                 TextField("Qué va con este color (ej. cifras, dosis, criterios)", text: $preset.detail, axis: .vertical)
                     .lineLimit(2...4)
+                HStack {
+                    PresetSwatch(preset: preset, size: 34)
+                    TextField("Letra en el círculo (ej. A, F, Tx)", text: Binding(
+                        get: { preset.badgeSymbol == nil ? preset.letter : "?" },
+                        set: { preset.letter = $0 == "?" ? "sf:questionmark" : String($0.prefix(2)) }
+                    ))
+                    .textInputAutocapitalization(.characters)
+                }
             } header: {
                 Text("Significado")
+            } footer: {
+                Text("La letra se ve dentro del círculo (A = Anatomía, F = Farmacología). Escribe «?» para el signo de pregunta. Vacío = la inicial del nombre.")
             }
             Section {
                 Picker("Acción", selection: $preset.action) {

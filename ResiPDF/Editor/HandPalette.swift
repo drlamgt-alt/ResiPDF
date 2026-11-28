@@ -77,8 +77,18 @@ struct HandPalette: View {
             // se cierra en cuanto empiezas a marcar.
             withAnimation(.spring(response: 0.3).delay(0.15)) { editor.handPaletteVisible = false }
         } label: {
-            row(symbol: style.symbol, title: preset.name, detail: preset.style.label,
-                tint: Color(preset.color), selected: selected)
+            HStack(spacing: 12) {
+                PresetBadge(preset: preset, style: style, size: 40)
+                    .overlay(Circle().strokeBorder(Color.primary.opacity(selected ? 0.9 : 0), lineWidth: 3).padding(-4))
+                    .frame(width: 44, height: 44)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(preset.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text(style.label).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(preset.name), \(preset.style.label)")
