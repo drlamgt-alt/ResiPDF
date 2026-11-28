@@ -156,23 +156,26 @@ struct NewNotebookTile: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 10) {
-                Image(systemName: "plus")
-                    .font(.system(size: 34, weight: .medium))
-                Text("Nuevo cuaderno")
-                    .font(.headline)
-                Text("Clases, guardias o casos")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .foregroundStyle(Theme.accent)
-            .frame(maxWidth: .infinity)
-            .aspectRatio(0.74, contentMode: .fit)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Theme.accent.opacity(0.5), style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
-            )
-            .contentShape(Rectangle())
+            // Mismo tamaño que las portadas: el rectángulo manda y el texto va encima.
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Theme.accent.opacity(0.5), style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                .aspectRatio(0.74, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .overlay {
+                    VStack(spacing: 10) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 34, weight: .medium))
+                        Text("Nuevo cuaderno")
+                            .font(.headline)
+                        Text("Clases, guardias o casos")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(Theme.accent)
+                    .padding(12)
+                }
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Nuevo cuaderno")
