@@ -883,7 +883,7 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
             if !union.isNull { request.anchor = view.convert(union, from: page) }
         }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        request.recolor ={ [weak self] preset in self?.restyle(group: group, page: page, to: preset) }
+        request.recolor = { [weak self] preset in self?.restyle(group: group, page: page, to: preset) }
         request.delete = { [weak self] in
             guard let self else { return }
             let members = page.annotations.filter { Self.groupID(of: $0) == group }

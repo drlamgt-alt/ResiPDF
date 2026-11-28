@@ -85,7 +85,9 @@ enum DemoContent {
 
     private static func annotate(_ pdf: PDFDocument) {
         addOutline(pdf)
-        let base = PresetProfile.activeStudy.presets
+        let all = PresetProfile.resident.presets
+        // Conceptos clave · Buscar más · Farmacología · Anatomía · No entendí
+        let base = [all[0], all[9], all[4], all[2], all[8]]
         // 0 idea principal · 1 pregunta · 2 memorizar · 3 conexión · 4 duda
         // `p` reparte esos 5 colores entre la flecha, el sello, el círculo y el comentario de abajo.
         let p = [base[0], base[1], base[3], base[0], base[3], base[2], base[2], base[2], base[4]]
