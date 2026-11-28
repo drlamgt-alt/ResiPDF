@@ -60,6 +60,8 @@ Una app de iPad tiene que compilarse en un Mac. Aquí lo hace **GitHub** por ti,
 
 ### A. TestFlight: todo desde el iPad (Safari)
 
+👉 **Guía completa, incluida la venta en el App Store: [APP_STORE.md](APP_STORE.md)**. Lo que sigue es solo el resumen.
+
 1. Inscríbete en **Apple Developer Program** en developer.apple.com (99 USD/año).
 2. En **App Store Connect** (appstoreconnect.apple.com):
    - **Apps → ＋ Nueva app**, plataforma iOS.

@@ -1,10 +1,11 @@
 # Compila, firma y sube ResiPDF a TestFlight (requiere Apple Developer, 99 USD/año).
 # Instalación y actualizaciones 100 % desde el iPad con la app TestFlight, sin computadora.
-# Pruebas internas: SIN revisión de Apple y SIN publicar en App Store.
+# Pruebas internas: SIN revisión de Apple. La misma versión se puede enviar luego
+# a revisión para publicarla y venderla en el App Store (ver APP_STORE.md).
 #
 # Configura en GitHub → Settings → Secrets and variables → Actions:
-#   Variables:  BUNDLE_ID   (ej. com.tunombre.resipdf)   TEAM_ID (10 caracteres, developer.apple.com → Membership)
-#   Secrets:    ASC_KEY_ID  ASC_ISSUER_ID  ASC_KEY_P8 (contenido completo del archivo .p8)
+#   Variables:  BUNDLE_ID   (el mismo que registraste en App Store Connect)   TEAM_ID (10 caracteres, developer.apple.com → Membership)
+#   Secrets:    ASC_KEY_ID  ASC_ISSUER_ID  ASC_KEY_P8 (contenido completo del archivo .p8; la clave debe tener rol «Admin»)
 name: TestFlight
 
 on:
@@ -62,7 +63,7 @@ jobs:
             <key>destination</key><string>upload</string>
             <key>teamID</key><string>${TEAM_ID}</string>
             <key>signingStyle</key><string>automatic</string>
-            <key>testFlightInternalTestingOnly</key><true/>
+            <key>uploadSymbols</key><true/>
           </dict>
           </plist>
           EOF
