@@ -17,7 +17,7 @@ struct NotebookSummary: Identifiable {
 }
 
 /// Resultado de la búsqueda en todos los cuadernos.
-struct SearchHit: Identifiable {
+struct LibraryHit: Identifiable {
     let id = UUID()
     let item: NotebookSummary
     let mark: StudyMark?
@@ -69,18 +69,18 @@ struct NotebookLibraryView: View {
     }
 
     /// Busca en los nombres de hojas y en las marcas (texto, frase, tema y etiquetas) de todos los cuadernos.
-    private var hits: [SearchHit] {
+    private var hits: [LibraryHit] {
         let q = trimmedQuery
         guard q.count >= 2 else { return [] }
-        var out: [SearchHit] = []
+        var out: [LibraryHit] = []
         for item in items {
             for page in item.notebook.pages where page.title.localizedCaseInsensitiveContains(q) {
-                out.append(SearchHit(item: item, mark: nil, pageTitle: page.title))
+                out.append(LibraryHit(item: item, mark: nil, pageTitle: page.title))
             }
             for m in item.notebook.marks where !m.group.hasPrefix("Sello") {
                 if m.text.localizedCaseInsensitiveContains(q) || m.context.localizedCaseInsensitiveContains(q)
                     || m.topic.localizedCaseInsensitiveContains(q) || m.tags.contains(where: { $0.localizedCaseInsensitiveContains(q) }) {
-                    out.append(SearchHit(item: item, mark: m, pageTitle: nil))
+                    out.append(LibraryHit(item: item, mark: m, pageTitle: nil))
                 }
             }
             if out.count > 200 { break }
@@ -124,7 +124,7 @@ struct NotebookLibraryView: View {
         }
     }
 
-    private func hitRow(_ hit: SearchHit) -> some View {
+    private func hitRow(_ hit: LibraryHit) -> some View {
         HStack(alignment: .top, spacing: 12) {
             if let m = hit.mark {
                 Image(systemName: StudyGuide.symbol(for: m.action))
