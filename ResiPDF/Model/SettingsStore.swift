@@ -3,7 +3,7 @@ import Combine
 
 /// Acción asignable al doble toque / apretón del Apple Pencil.
 enum PencilAction: String, Codable, CaseIterable, Identifiable {
-    case toggleStyle, quickPalette, previousTool, eraser, nextPreset, none
+    case toggleStyle, quickPalette, handPalette, previousTool, eraser, nextPreset, none
 
     var id: String { rawValue }
 
@@ -11,6 +11,7 @@ enum PencilAction: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .toggleStyle: return "Resaltar ↔ Subrayar (mismo color)"
         case .quickPalette: return "Abrir colores junto al lápiz"
+        case .handPalette: return "Colores para la otra mano"
         case .previousTool: return "Volver a la herramienta anterior"
         case .eraser: return "Borrador ↔ herramienta actual"
         case .nextPreset: return "Siguiente color"
@@ -108,6 +109,15 @@ enum ReadingMode: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// Mano con la que escribes: los controles rápidos salen del lado de la OTRA mano.
+enum WritingHand: String, Codable, CaseIterable, Identifiable {
+    case right, left
+    var id: String { rawValue }
+    var label: String { self == .right ? "Derecha" : "Izquierda" }
+    /// Borde donde conviene poner los colores (el de la mano libre).
+    var freeEdge: DockEdge { self == .right ? .left : .right }
+}
+
 struct AppSettings: Codable, Equatable {
     var profiles: [PresetProfile] = PresetProfile.builtIn
     var activeProfileID: UUID?
@@ -125,7 +135,8 @@ struct AppSettings: Codable, Equatable {
     var twoFingerUndo: Bool = true
     var stamps: [String] = ["Q", "❗", "⭐", "❓", "✔︎"]
     var currentStamp: String = "Q"
-    var tags: [String] = ["Dx", "Tx", "Cx", "Qx", "Anatomía", "Clasificación", "Fisiopato", "Epidemio"]
+    var tags: [String] = ["Dx", "Tx", "Cx", "Qx", "Clasificación", "Anatomía", "Fisiología", "Histología",
+                          "Farmacología", "Fisiopato", "Epidemio"]
     var autoTagBar: Bool = true
     var readingMode: ReadingMode = .continuous
     /// Mantener el dedo quieto sobre la página abre la rueda de colores bajo el dedo.
@@ -135,6 +146,9 @@ struct AppSettings: Codable, Equatable {
     /// Automático = noche cuando el iPad está en modo oscuro.
     var pageTone: PageTone = .auto
     var appearance: AppAppearance = .system
+    var writingHand: WritingHand = .right
+    /// Dejar el Pencil quieto sobre la página abre los colores del lado de la otra mano.
+    var pencilHoldPalette: Bool = true
 
     init() {}
 
@@ -170,7 +184,8 @@ struct AppSettings: Codable, Equatable {
     enum CodingKeys: String, CodingKey {
         case profiles, activeProfileID, dockEdge, dockOffset, buttonSize, highlightOpacity, penWidth,
              fingerDrawing, doubleTap, squeeze, pencilHover, springLoaded, autoReturn, twoFingerUndo,
-             stamps, currentStamp, tags, autoTagBar, readingMode, fingerRing, quickRecolor, pageTone, appearance
+             stamps, currentStamp, tags, autoTagBar, readingMode, fingerRing, quickRecolor, pageTone, appearance,
+             writingHand, pencilHoldPalette
     }
 
     init(from decoder: Decoder) throws {
@@ -197,12 +212,16 @@ struct AppSettings: Codable, Equatable {
         stamps = value(.stamps, d.stamps)
         currentStamp = value(.currentStamp, d.currentStamp)
         tags = value(.tags, d.tags)
+        // Etiquetas de materia nuevas (sirven para separar las marcas por materia).
+        for t in ["Fisiología", "Histología", "Farmacología"] where !tags.contains(t) { tags.append(t) }
         autoTagBar = value(.autoTagBar, d.autoTagBar)
         readingMode = value(.readingMode, d.readingMode)
         fingerRing = value(.fingerRing, d.fingerRing)
         quickRecolor = value(.quickRecolor, d.quickRecolor)
         pageTone = value(.pageTone, d.pageTone)
         appearance = value(.appearance, d.appearance)
+        writingHand = value(.writingHand, d.writingHand)
+        pencilHoldPalette = value(.pencilHoldPalette, d.pencilHoldPalette)
         if profiles.isEmpty { profiles = d.profiles }
         // El patrón recomendado de 7 colores se añade a quien ya tenía la app (sin tocar el activo).
         if !profiles.contains(where: { $0.name == PresetProfile.residentName }) {

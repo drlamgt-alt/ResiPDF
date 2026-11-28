@@ -24,14 +24,19 @@ final class StudySession: ObservableObject {
     @Published private(set) var missedTopics: [String: Int] = [:]
     private var requeued: Set<String> = []
 
-    init(mode: Mode, stores: [NotebookStore], examSize: Int = 20) {
+    init(mode: Mode, stores: [NotebookStore], subjectID: String? = nil, examSize: Int = 20) {
         self.mode = mode
         self.stores = stores
+        let keep: (Flashcard) -> Bool = { subjectID == nil || $0.subjectID == subjectID }
         switch mode {
         case .review:
-            queue = stores.flatMap { store in store.dueCards().map { StudySessionItem(store: store, card: $0) } }
+            queue = stores.flatMap { store in
+                store.dueCards().filter(keep).map { StudySessionItem(store: store, card: $0) }
+            }
         case .exam:
-            let all = stores.flatMap { store in store.flashcards.map { StudySessionItem(store: store, card: $0) } }
+            let all = stores.flatMap { store in
+                store.flashcards.filter(keep).map { StudySessionItem(store: store, card: $0) }
+            }
             // Prioriza preguntas de examen y lo que más has fallado.
             let weighted = all.shuffled().sorted { a, b in
                 weight(a) > weight(b)
@@ -92,12 +97,18 @@ struct FlashcardsView: View {
     /// Solo para las capturas automáticas: muestra la tarjeta ya volteada.
     var startRevealed = false
 
-    init(mode: StudySession.Mode, stores: [NotebookStore], startRevealed: Bool = false) {
-        _session = StateObject(wrappedValue: StudySession(mode: mode, stores: stores))
+    private let subjectName: String?
+
+    init(mode: StudySession.Mode, stores: [NotebookStore], subjectID: String? = nil, startRevealed: Bool = false) {
+        _session = StateObject(wrappedValue: StudySession(mode: mode, stores: stores, subjectID: subjectID))
         self.startRevealed = startRevealed
+        subjectName = Subjects.subject(id: subjectID)?.name
     }
 
-    private var title: String { session.mode == .review ? "Repaso de hoy" : "Examen de práctica" }
+    private var title: String {
+        let base = session.mode == .review ? "Repaso de hoy" : "Examen de práctica"
+        return subjectName.map { "\(base) · \($0)" } ?? base
+    }
 
     var body: some View {
         NavigationStack {
@@ -197,6 +208,11 @@ struct FlashcardsView: View {
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    SourcesMenu(query: item.card.answer) {
+                        Label("Investigar más en otras fuentes", systemImage: "magnifyingglass")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .padding(.top, 4)
                 }
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }

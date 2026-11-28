@@ -5,6 +5,8 @@ import PDFKit
 enum NotebookSection: Hashable {
     /// Guía de estudio por temas (se arma sola con las marcas).
     case guide
+    /// Marcas por materia (anatomía, fisiología, histología…).
+    case subjects
     /// Todas las hojas en miniatura (como en GoodNotes).
     case overview
     case page(UUID)
@@ -196,6 +198,9 @@ struct NotebookView: View {
                         Label("Guía de estudio", systemImage: "list.star")
                         countBadge(store.studyMarks.count, selected: section == .guide)
                     }
+                    chip(.subjects, selected: section == .subjects, highlight: true) {
+                        Label("Materias", systemImage: "square.stack.3d.up")
+                    }
                     chip(.overview, selected: section == .overview) {
                         Label("Hojas", systemImage: "square.grid.2x2")
                     }
@@ -296,6 +301,8 @@ struct NotebookView: View {
         switch section {
         case .guide?:
             StudyGuideView(store: store, standalone: standalone, onGo: goToBookPage)
+        case .subjects?:
+            SubjectsView(store: store, onGo: goToBookPage)
         case .overview?:
             PagesOverview(store: store, onOpen: { section = .page($0) }, onRename: startRename)
         case .page(let id)?:

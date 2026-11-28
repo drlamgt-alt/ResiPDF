@@ -104,7 +104,7 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 14) {
                 tip("hand.tap", "Doble toque en el Pencil", "Cambia entre resaltar y subrayar con el mismo color.")
                 tip("circle.dashed", "Mantén el dedo en la página", "Aparece la rueda de colores: desliza hasta el color y suelta.")
-                tip("hand.point.up.left", "Pulgar sobre un color", "Mientras lo mantienes, marcas con ese color; al soltar vuelves al anterior.")
+                tip("applepencil.and.scribble", "Deja el Pencil quieto", "Aparecen los colores del lado de tu otra mano: elige con ella y sigue marcando.")
                 tip("arrow.uturn.backward", "Toque con 2 dedos", "Deshace. Con 3 dedos, rehace.")
             }
         }

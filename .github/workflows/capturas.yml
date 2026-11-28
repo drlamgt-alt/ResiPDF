@@ -84,6 +84,10 @@ jobs:
           shoot "$PRO"  15-noche-cuaderno -demoNight -demoNotebook
           shoot "$PRO"  16-tarjetas -demoCards
           shoot "$PRO"  17-bienvenida -demoOnboarding
+          shoot "$PRO"  18-materias -demoSubjects
+          shoot "$PRO"  19-colores-otra-mano -demoHand
+          shoot "$PRO"  20-dock-vertical -demoDockLeft
+          shoot "$PRO"  21-como-estudiar -demoMethod
           shoot "$MINI" 7-editor-ipad-mini
           ls -la capturas
 

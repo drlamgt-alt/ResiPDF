@@ -56,6 +56,7 @@ struct NotebookLibraryView: View {
     @State private var exportError = false
     @State private var studyMode: StudySession.Mode?
     @State private var showNewNotebook = false
+    @State private var showMethod = false
     @State private var newName = ""
 
     private let columns = [GridItem(.adaptive(minimum: 180, maximum: 230), spacing: 28)]
@@ -231,6 +232,11 @@ struct NotebookLibraryView: View {
                     Label("Nuevo cuaderno", systemImage: "plus")
                 }
             }
+            ToolbarItem(placement: .topBarLeading) {
+                Button { showMethod = true } label: {
+                    Label("Cómo estudiar", systemImage: "graduationcap")
+                }
+            }
         }
         .refreshable { await reload(checkSync: true) }
         .task(id: sync.pulse) { await reload(checkSync: false) }
@@ -241,6 +247,7 @@ struct NotebookLibraryView: View {
         .fullScreenCover(item: $studyMode, onDismiss: { Task { await reload(checkSync: false) } }) { mode in
             FlashcardsView(mode: mode, stores: items.map { NotebookStore(bookName: $0.title) })
         }
+        .sheet(isPresented: $showMethod) { StudyMethodView() }
         .alert("Nuevo cuaderno", isPresented: $showNewNotebook) {
             TextField("Nombre (p. ej. «Guardia de cirugía»)", text: $newName)
             Button("Crear") { createNotebook() }

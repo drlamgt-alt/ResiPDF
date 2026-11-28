@@ -255,7 +255,7 @@ struct SettingsView: View {
         } header: {
             Text("Dock de colores")
         } footer: {
-            Text("También puedes arrastrarlo desde su asa: se pega al borde más cercano. Para usarlo con la mano izquierda, ponlo a la izquierda.")
+            Text("Arrástralo desde su asa a cualquier borde: a la izquierda o a la derecha se pone vertical. También en el dock: ⋯ › Colocar esta barra.")
         }
     }
 
@@ -267,12 +267,24 @@ struct SettingsView: View {
             Picker("Apretar (Pencil Pro)", selection: $store.settings.squeeze) {
                 ForEach(PencilAction.allCases) { Text($0.label).tag($0) }
             }
+            Picker("Escribo con la mano", selection: $store.settings.writingHand) {
+                ForEach(WritingHand.allCases) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            Toggle("Pencil quieto = colores para la otra mano", isOn: $store.settings.pencilHoldPalette)
+            Button {
+                store.settings.dockEdge = store.settings.writingHand.freeEdge
+                store.settings.dockOffset = 0.5
+                store.settings.buttonSize = .thumb
+            } label: {
+                Label("Poner el dock vertical del lado de mi mano libre", systemImage: "hand.raised")
+            }
             Toggle("Ver el color bajo la punta (hover)", isOn: $store.settings.pencilHover)
             Toggle("Anotar también con el dedo", isOn: $store.settings.fingerDrawing)
         } header: {
             Text("Apple Pencil")
         } footer: {
-            Text("Solo el Pencil anota y el dedo navega (la palma se ignora). El hover funciona en iPad con chip M2 o posterior y en iPad mini con Pencil Pro.")
+            Text("Solo el Pencil anota y el dedo navega (la palma se ignora). Deja la punta del Pencil quieta medio segundo sobre la página: aparece una columna de colores del lado de tu otra mano. Toca el color con esa mano y sigue marcando sin levantar el Pencil. El hover funciona en iPad con chip M2 o posterior y en iPad mini con Pencil Pro.")
         }
     }
 

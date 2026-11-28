@@ -255,6 +255,13 @@ final class NotebookStore: ObservableObject {
         mutate { $0.coverHex = hex }
     }
 
+    /// Materia principal del libro (nil = la app la deduce de cada tema).
+    var subjectID: String? { notebook?.subject }
+
+    func setSubject(_ id: String?) {
+        mutate { $0.subject = id }
+    }
+
     // MARK: - Guía de estudio
 
     var marks: [StudyMark] { notebook?.marks ?? [] }

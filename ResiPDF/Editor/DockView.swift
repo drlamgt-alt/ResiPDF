@@ -170,11 +170,18 @@ struct DockView: View {
     }
 
     private func grip(geo: GeometryProxy, center: CGPoint) -> some View {
-        Capsule()
-            .fill(Color.secondary.opacity(0.45))
-            .frame(width: edge.isVertical ? 20 : 5, height: edge.isVertical ? 5 : 20)
-            .frame(width: edge.isVertical ? 34 : 18, height: edge.isVertical ? 18 : 34)
-            .contentShape(Rectangle())
+        // Asa grande (fácil de agarrar): arrastra la barra a cualquier borde.
+        // A la izquierda o derecha se pone vertical.
+        VStack(spacing: 3) {
+            Capsule()
+                .fill(Color.secondary.opacity(0.55))
+                .frame(width: edge.isVertical ? 24 : 5, height: edge.isVertical ? 5 : 24)
+            if edge.isVertical {
+                Capsule().fill(Color.secondary.opacity(0.35)).frame(width: 16, height: 4)
+            }
+        }
+        .frame(width: edge.isVertical ? 44 : 26, height: edge.isVertical ? 30 : 44)
+        .contentShape(Rectangle())
             .gesture(
                 DragGesture(coordinateSpace: .global)
                     .onChanged { drag = $0.translation }
@@ -370,6 +377,17 @@ struct DockView: View {
                 toolItem(.crop, "Recortar figura al cuaderno", "crop")
                 toolItem(.navigate, "Navegar (el Pencil no anota)", "hand.point.up.left")
             }
+            Section("Colocar esta barra") {
+                Button { place(store.settings.writingHand.freeEdge) } label: {
+                    Label("Del lado de mi mano libre", systemImage: "hand.raised")
+                }
+                ForEach([DockEdge.left, .right, .top, .bottom]) { e in
+                    Button { place(e) } label: {
+                        Label(e.label + (e.isVertical ? " (vertical)" : ""),
+                              systemImage: e == edge ? "checkmark" : edgeSymbol(e))
+                    }
+                }
+            }
             Section("Sellos") {
                 ForEach(store.settings.stamps, id: \.self) { stamp in
                     Button {
@@ -385,6 +403,25 @@ struct DockView: View {
         }
         .menuIndicator(.hidden)
         .accessibilityLabel("Más herramientas")
+    }
+
+    private func place(_ e: DockEdge) {
+        var s = store.settings
+        s.dockEdge = e
+        s.dockOffset = 0.5
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+            store.settings = s
+            editor.dockCollapsed = false
+        }
+    }
+
+    private func edgeSymbol(_ e: DockEdge) -> String {
+        switch e {
+        case .left: return "rectangle.lefthalf.inset.filled"
+        case .right: return "rectangle.righthalf.inset.filled"
+        case .top: return "rectangle.tophalf.inset.filled"
+        case .bottom: return "rectangle.bottomhalf.inset.filled"
+        }
     }
 
     private func toolItem(_ tool: Tool, _ title: String, _ symbol: String) -> some View {

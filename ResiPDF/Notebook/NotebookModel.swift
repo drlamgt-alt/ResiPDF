@@ -2,13 +2,16 @@ import UIKit
 
 /// Plantilla de una hoja del cuaderno.
 enum PaperStyle: String, Codable, CaseIterable, Identifiable {
-    case cornell, clinicalCase, qa, lined, grid, dotted, blank
+    case cornell, onePage, feynman, clinicalCase, anatomy, qa, lined, grid, dotted, blank
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
         case .cornell: return "Cornell"
+        case .onePage: return "Resumen de 1 página"
+        case .feynman: return "Técnica Feynman"
+        case .anatomy: return "Ficha anatómica"
         case .clinicalCase: return "Caso clínico"
         case .qa: return "Preguntas y respuestas"
         case .lined: return "Rayado"
@@ -21,6 +24,9 @@ enum PaperStyle: String, Codable, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .cornell: return "rectangle.split.3x1"
+        case .onePage: return "doc.text.below.ecg"
+        case .feynman: return "person.wave.2"
+        case .anatomy: return "figure.stand"
         case .clinicalCase: return "stethoscope"
         case .qa: return "questionmark.square.dashed"
         case .lined: return "line.3.horizontal"
@@ -34,6 +40,9 @@ enum PaperStyle: String, Codable, CaseIterable, Identifiable {
     var hint: String {
         switch self {
         case .cornell: return "Notas, preguntas clave y resumen"
+        case .onePage: return "Todo el tema en una hoja para el repaso final"
+        case .feynman: return "Explícalo simple y descubre lo que no sabes"
+        case .anatomy: return "Ubicación, relaciones, irrigación, inervación"
         case .clinicalCase: return "Paciente, Dx, Tx y complicaciones"
         case .qa: return "Autoevaluación: tapa la respuesta"
         case .lined: return "Apuntes libres"
@@ -203,6 +212,8 @@ struct Notebook: Codable {
     var cards: [String: CardState] = [:]
     /// Tarjetas repasadas por día («2026-11-28»: 14). Sirve para la racha y las estadísticas.
     var studyLog: [String: Int] = [:]
+    /// Materia principal del libro (id de `Subjects`). Se usa cuando una marca no dice la suya.
+    var subject: String?
     var coverHex: String = "#3B6FD9"
     var created = Date()
     var modified = Date()
@@ -221,7 +232,7 @@ struct Notebook: Codable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case bookTitle, pages, figures, marks, reviewed, cards, studyLog, coverHex, created, modified
+        case bookTitle, pages, figures, marks, reviewed, cards, studyLog, subject, coverHex, created, modified
     }
 
     /// Tolerante: los cuadernos guardados con versiones anteriores siguen abriéndose.
@@ -234,6 +245,7 @@ struct Notebook: Codable {
         reviewed = (try? c.decodeIfPresent(Set<String>.self, forKey: .reviewed)) ?? []
         cards = (try? c.decodeIfPresent([String: CardState].self, forKey: .cards)) ?? [:]
         studyLog = (try? c.decodeIfPresent([String: Int].self, forKey: .studyLog)) ?? [:]
+        subject = try? c.decodeIfPresent(String.self, forKey: .subject)
         coverHex = (try? c.decodeIfPresent(String.self, forKey: .coverHex)) ?? "#3B6FD9"
         created = try c.decodeIfPresent(Date.self, forKey: .created) ?? Date()
         modified = try c.decodeIfPresent(Date.self, forKey: .modified) ?? Date()

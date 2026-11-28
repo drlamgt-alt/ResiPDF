@@ -15,6 +15,8 @@ struct Flashcard: Identifiable, Hashable {
     let answer: String
     /// La frase completa del libro (se muestra al voltear la tarjeta).
     let back: String
+    /// Materia (anatomía, fisiología…), para repasar por materia.
+    var subjectID: String = Subjects.general.id
 }
 
 /// Tarjetas, repaso espaciado (tipo Anki / SM-2) y estadísticas de estudio.
@@ -43,10 +45,10 @@ enum StudyCards {
     static let cardActions: Set<ReviewAction> = [.question, .memorize, .summary, .connect]
 
     static func cards(for notebook: Notebook) -> [Flashcard] {
-        notebook.studyMarks.compactMap(card(from:))
+        notebook.studyMarks.compactMap { card(from: $0, bookDefault: notebook.subject) }
     }
 
-    static func card(from mark: StudyMark) -> Flashcard? {
+    static func card(from mark: StudyMark, bookDefault: String? = nil) -> Flashcard? {
         guard let action = mark.action, cardActions.contains(action) else { return nil }
         let text = mark.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.count >= 2 else { return nil }
@@ -71,7 +73,8 @@ enum StudyCards {
         }
         if front.count > 420 { front = String(front.prefix(420)) + "…" }
         return Flashcard(id: mark.id, action: action, topic: mark.topic, pageIndex: mark.pageIndex,
-                         hex: mark.hex, tags: mark.tags, front: front, answer: answer, back: back)
+                         hex: mark.hex, tags: mark.tags, front: front, answer: answer, back: back,
+                         subjectID: Subjects.classify(mark, bookDefault: bookDefault).id)
     }
 
     // MARK: - Qué toca hoy

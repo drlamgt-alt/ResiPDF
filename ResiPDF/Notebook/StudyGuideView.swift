@@ -22,6 +22,7 @@ struct StudyGuideView: View {
     @State private var filter: Filter = .all
     @State private var collapsed: Set<String> = []
     @State private var studyMode: StudySession.Mode?
+    @State private var showMethod = false
 
     private var marks: [StudyMark] {
         let reviewed = store.reviewed
@@ -51,6 +52,10 @@ struct StudyGuideView: View {
                     Text("Se arma sola con lo que marcas en el libro, ordenada por temas del índice. Primero las preguntas de examen. Marca ✓ lo que ya repasaste.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                    Button { showMethod = true } label: {
+                        Label("Cómo estudian los mejores (y cómo hacerlo aquí)", systemImage: "graduationcap")
+                            .font(.subheadline.weight(.semibold))
+                    }
                 }
                 if total > 0 {
                     studyButtons
@@ -76,6 +81,7 @@ struct StudyGuideView: View {
         .fullScreenCover(item: $studyMode) { mode in
             FlashcardsView(mode: mode, stores: [store])
         }
+        .sheet(isPresented: $showMethod) { StudyMethodView() }
     }
 
     /// Repasar con tarjetas (lo que toca hoy) o hacer un examen de práctica.
@@ -228,6 +234,13 @@ struct StudyGuideView: View {
                             .background(Capsule().fill(Color(.tertiarySystemFill)))
                     }
                     Spacer(minLength: 0)
+                    SourcesMenu(query: mark.text.isEmpty ? mark.topic : mark.text) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.caption.weight(.semibold))
+                            .frame(width: 26, height: 26)
+                            .background(Circle().fill(Color(.tertiarySystemFill)))
+                    }
+                    .accessibilityLabel("Investigar en otras fuentes")
                     Button("p. \(mark.pageIndex + 1)") { onGo(mark.pageIndex) }
                         .font(.caption.weight(.semibold))
                         .buttonStyle(.bordered)

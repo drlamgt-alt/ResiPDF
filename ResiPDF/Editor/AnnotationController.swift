@@ -53,6 +53,14 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
     private var tempMarks: [PDFAnnotation] = []
     private var tempText = ""
 
+    // Pencil quieto sobre la página = colores del lado de la otra mano.
+    private var holdWork: DispatchWorkItem?
+    /// true mientras el Pencil sigue apoyado y esperas elegir el color con la otra mano.
+    private var holding = false
+    private var heldTool: Tool?
+    private static let holdDelay: TimeInterval = 0.55
+    private static let holdSlop: CGFloat = 6
+
     /// Grosor (en puntos PDF) del resaltado "a mano" para páginas escaneadas.
     private static let fallbackHighlightHeight: CGFloat = 12
     private static let noteFont = UIFont.systemFont(ofSize: 11)
@@ -398,10 +406,54 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
         default:
             break
         }
+        scheduleHold()
+    }
+
+    /// Si el Pencil se queda quieto un momento al empezar, se pausa el trazo y aparecen
+    /// los colores del lado de la mano libre. Eliges con esa mano y sigues marcando.
+    private func scheduleHold() {
+        holdWork?.cancel()
+        holdWork = nil
+        guard store.settings.pencilHoldPalette, stroke.tracked?.type == .pencil else { return }
+        switch mode {
+        case .mark, .pen, .arrow, .circle: break
+        default: return
+        }
+        let work = DispatchWorkItem { [weak self] in self?.triggerHold() }
+        holdWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.holdDelay, execute: work)
+    }
+
+    private func triggerHold() {
+        holdWork = nil
+        guard stroke.tracked != nil else { return }
+        removeTempMarks()
+        setPreview(nil)
+        mode = .none
+        startPage = nil
+        holding = true
+        heldTool = editor.tool
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        if editor.tagRequest != nil { editor.tagRequest = nil }
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { editor.handPaletteVisible = true }
     }
 
     private func move(to newPoints: [CGPoint], in view: PDFView) {
         guard let end = newPoints.last else { return }
+        if holding {
+            // Ya elegiste otro color con la otra mano: el trazo empieza aquí con ese color.
+            if editor.tool != heldTool {
+                holding = false
+                heldTool = nil
+                withAnimation(.spring(response: 0.3)) { editor.handPaletteVisible = false }
+                begin(at: end, in: view)
+            }
+            return
+        }
+        if holdWork != nil, hypot(end.x - startPoint.x, end.y - startPoint.y) > Self.holdSlop {
+            holdWork?.cancel()
+            holdWork = nil
+        }
         points.append(contentsOf: newPoints)
         editor.lastPencilPoint = end
         switch mode {
@@ -425,6 +477,13 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
     }
 
     private func finish(in view: PDFView) {
+        holdWork?.cancel()
+        holdWork = nil
+        // Levantaste el Pencil sin cambiar de color: la columna de colores queda abierta un momento.
+        if holding {
+            holding = false
+            heldTool = nil
+        }
         defer {
             setPreview(nil)
             mode = .none
@@ -503,6 +562,10 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
     }
 
     private func cancel() {
+        holdWork?.cancel()
+        holdWork = nil
+        holding = false
+        heldTool = nil
         removeTempMarks()
         setPreview(nil)
         mode = .none

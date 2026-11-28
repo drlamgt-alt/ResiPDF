@@ -19,6 +19,7 @@ struct EditorView: View {
     @State private var showGoToPage = false
     @State private var goToPageText = ""
     @State private var showOnboarding = false
+    @State private var showMethod = false
     @State private var demoCards = false
 
     // Cuaderno del libro
@@ -81,6 +82,7 @@ struct EditorView: View {
         .sheet(isPresented: $showOnboarding) {
             OnboardingView().environmentObject(store)
         }
+        .sheet(isPresented: $showMethod) { StudyMethodView() }
         .fullScreenCover(isPresented: $demoCards) {
             FlashcardsView(mode: .review, stores: [notebook], startRevealed: true)
         }
@@ -234,7 +236,13 @@ struct EditorView: View {
             if let point = editor.quickPalettePoint {
                 QuickRing(center: point, editor: editor)
             }
+            if editor.handPaletteVisible {
+                HandPalette(editor: editor,
+                            edgeInset: store.settings.dockEdge == store.settings.writingHand.freeEdge
+                                ? dockSize.width + DockView.margin : 0)
+            }
         }
+        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: editor.handPaletteVisible)
         .animation(.spring(response: 0.25), value: editor.tagRequest?.id)
         .animation(.spring(response: 0.25), value: editor.quickPalettePoint)
     }
@@ -366,9 +374,18 @@ struct EditorView: View {
         let night = args.contains("-demoNight")
         store.settings.pageTone = night ? .night : .day
         store.settings.appearance = night ? .dark : .system
+        // El dock vuelve abajo en cada captura, salvo las que lo muestran de lado.
+        store.settings.dockEdge = args.contains("-demoDockLeft") ? .left : .bottom
+        store.settings.dockOffset = 0.5
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
             if args.contains("-demoLegend") { showLegend = true }
             if args.contains("-demoOnboarding") { showOnboarding = true }
+            if args.contains("-demoMethod") { showMethod = true }
+            if args.contains("-demoHand") {
+                store.settings.dockEdge = .right
+                store.settings.dockOffset = 0.5
+                editor.handPaletteVisible = true
+            }
             if args.contains("-demoCards") {
                 DemoNotebook.populate(notebook, pdf: document.pdf, settings: store)
                 demoCards = true
@@ -390,7 +407,9 @@ struct EditorView: View {
                 let c = QuickRing.clampedCenter(point, in: bounds.size, count: n)
                 editor.ringPointer = QuickRing.position(index: min(1, max(n - 1, 0)), count: n, around: c)
             }
-            if args.contains("-demoNotebook") || args.contains("-demoAnnex") || args.contains("-demoGuide") || args.contains("-demoPages") {
+            if args.contains("-demoNotebook") || args.contains("-demoAnnex") || args.contains("-demoGuide")
+                || args.contains("-demoPages") || args.contains("-demoSubjects") {
+                if args.contains("-demoSubjects") { notebook.requestedSection = .subjects; notebookFull = true }
                 DemoNotebook.populate(notebook, pdf: document.pdf, settings: store)
                 if args.contains("-demoAnnex") { notebook.requestedSection = .annex(.questions) }
                 if night, let first = notebook.pages.first { notebook.setTint(first.id, .night) }

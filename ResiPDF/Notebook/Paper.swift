@@ -38,6 +38,54 @@ enum PaperRenderer {
         ("PERLAS PARA EL EXAMEN", 2),
     ]
 
+    /// «Resumen de 1 página»: todo el tema en una hoja para el repaso final.
+    static let onePageSections: [(String, Int)] = [
+        ("IDEA CENTRAL (EN UNA FRASE)", 2),
+        ("3 A 5 PUNTOS CLAVE", 5),
+        ("CIFRAS, CRITERIOS Y CLASIFICACIONES", 3),
+        ("ESQUEMA O DIBUJO", 7),
+        ("PERLA CLÍNICA / MNEMOTECNIA", 2),
+        ("PREGUNTA QUE ME HARÍAN EN EL EXAMEN", 2),
+    ]
+
+    /// Técnica Feynman: si no lo puedes explicar simple, no lo entiendes todavía.
+    static let feynmanSections: [(String, Int)] = [
+        ("CONCEPTO", 1),
+        ("EXPLÍCALO COMO A UN ESTUDIANTE DE PRIMER AÑO (SIN MIRAR EL LIBRO)", 9),
+        ("¿EN QUÉ ME TRABÉ? (LAGUNAS: VUELVE AL LIBRO SOLO POR ESTO)", 4),
+        ("ANALOGÍA O EJEMPLO DE UN PACIENTE", 3),
+        ("VERSIÓN FINAL, MÁS CORTA", 3),
+    ]
+
+    /// Ficha anatómica para cirugía.
+    static let anatomySections: [(String, Int)] = [
+        ("ESTRUCTURA", 1),
+        ("UBICACIÓN Y REFERENCIAS DE SUPERFICIE", 2),
+        ("RELACIONES (ANTERIOR · POSTERIOR · MEDIAL · LATERAL)", 3),
+        ("IRRIGACIÓN Y DRENAJE VENOSO", 2),
+        ("INERVACIÓN", 2),
+        ("DRENAJE LINFÁTICO", 1),
+        ("DIBUJO", 5),
+        ("CORRELACIÓN QUIRÚRGICA: QUÉ NO LESIONAR", 2),
+    ]
+
+    /// Hoja con apartados titulados y renglones.
+    private static func sections(_ list: [(String, Int)], cg: CGContext, rect: CGRect, layout: PaperLayout) {
+        var y = layout.header
+        for (name, lines) in list {
+            cg.setStrokeColor(accent.cgColor)
+            cg.setLineWidth(1.2)
+            cg.move(to: CGPoint(x: 0, y: y))
+            cg.addLine(to: CGPoint(x: rect.maxX, y: y))
+            cg.strokePath()
+            label(name, at: CGPoint(x: 18, y: y + 7))
+            let first = y + 26 + layout.lineSpacing
+            horizontalLines(cg, from: first, to: first + CGFloat(lines) * layout.lineSpacing - 1,
+                            x0: 18, x1: rect.maxX - 18, spacing: layout.lineSpacing)
+            y = first + CGFloat(lines - 1) * layout.lineSpacing + 14
+        }
+    }
+
     static func draw(_ paper: PaperStyle, title: String, tint: PaperTint = .white,
                      in rect: CGRect, context cg: CGContext) {
         let layout = PaperLayout(size: rect.size)
@@ -112,19 +160,13 @@ enum PaperRenderer {
             label("NOTAS", at: CGPoint(x: cue + 14, y: layout.header + 8))
             label("RESUMEN CON TUS PALABRAS", at: CGPoint(x: 16, y: summary + 8))
         case .clinicalCase:
-            var y = layout.header
-            for (name, lines) in clinicalSections {
-                cg.setStrokeColor(accent.cgColor)
-                cg.setLineWidth(1.2)
-                cg.move(to: CGPoint(x: 0, y: y))
-                cg.addLine(to: CGPoint(x: rect.maxX, y: y))
-                cg.strokePath()
-                label(name, at: CGPoint(x: 18, y: y + 7))
-                let first = y + 26 + layout.lineSpacing
-                horizontalLines(cg, from: first, to: first + CGFloat(lines) * layout.lineSpacing - 1,
-                                x0: 18, x1: rect.maxX - 18, spacing: layout.lineSpacing)
-                y = first + CGFloat(lines - 1) * layout.lineSpacing + 14
-            }
+            sections(clinicalSections, cg: cg, rect: rect, layout: layout)
+        case .onePage:
+            sections(onePageSections, cg: cg, rect: rect, layout: layout)
+        case .feynman:
+            sections(feynmanSections, cg: cg, rect: rect, layout: layout)
+        case .anatomy:
+            sections(anatomySections, cg: cg, rect: rect, layout: layout)
         case .qa:
             let block: CGFloat = layout.lineSpacing * 5 + 22
             var y = layout.header + 10

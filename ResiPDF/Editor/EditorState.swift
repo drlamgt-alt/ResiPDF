@@ -42,6 +42,8 @@ final class EditorState: ObservableObject {
     /// Dónde está el dedo mientras se desliza sobre la rueda (mantener pulsado con el dedo).
     @Published var ringPointer: CGPoint?
     @Published var tagRequest: TagRequest?
+    /// Columna grande de colores en el lado de la mano libre (Pencil quieto o acción del Pencil).
+    @Published var handPaletteVisible = false
     @Published var dockCollapsed = false
     /// Doble toque del Pencil: el mismo color pasa de resaltar a subrayar (y al revés).
     @Published var styleSwap = false
@@ -90,6 +92,8 @@ final class EditorState: ObservableObject {
             break
         case .toggleStyle:
             toggleStyle(store: store)
+        case .handPalette:
+            withAnimation(.spring(response: 0.3)) { handPaletteVisible.toggle() }
         case .quickPalette:
             if quickPalettePoint != nil {
                 quickPalettePoint = nil
