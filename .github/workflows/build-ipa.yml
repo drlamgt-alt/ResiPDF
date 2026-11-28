@@ -118,3 +118,46 @@ jobs:
         with:
           name: build-log
           path: build.log
+
+  # Versión para Swift Playgrounds: se abre y se ejecuta en el iPad, sin computadora ni SideStore.
+  playgrounds:
+    needs: build
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Armar ResiPDF.swiftpm
+        run: |
+          P=ResiPDF.swiftpm
+          rm -rf "$P"
+          mkdir -p "$P/App"
+          cp playgrounds/Package.swift "$P/"
+          rsync -a --exclude 'App/ResiPDFApp.swift' --exclude 'PrivacyInfo.xcprivacy' ResiPDF/ "$P/App/"
+          cp playgrounds/PlaygroundsApp.swift "$P/App/App/"
+          find "$P" -maxdepth 3 | sort | head -60
+
+      - name: Comprobar que compila (simulador de iPad)
+        id: check
+        continue-on-error: true
+        run: |
+          cd ResiPDF.swiftpm
+          set -o pipefail
+          xcodebuild -scheme ResiPDF -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee ../playgrounds.log | tail -25
+
+      - name: Mostrar errores de Playgrounds
+        if: steps.check.outcome == 'failure'
+        run: |
+          grep -E "error:" playgrounds.log | sed -E 's#^.*/ResiPDF.swiftpm/##' | sort -u | head -15 | while IFS= read -r line; do
+            echo "::warning::$line"
+          done
+
+      - name: Empaquetar
+        run: ditto -c -k --keepParent ResiPDF.swiftpm ResiPDF.swiftpm.zip
+
+      - name: Publicar en Releases
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          files: ResiPDF.swiftpm.zip

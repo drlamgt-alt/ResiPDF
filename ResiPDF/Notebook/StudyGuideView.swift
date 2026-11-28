@@ -21,6 +21,7 @@ struct StudyGuideView: View {
 
     @State private var filter: Filter = .all
     @State private var collapsed: Set<String> = []
+    @State private var studyMode: StudySession.Mode?
 
     private var marks: [StudyMark] {
         let reviewed = store.reviewed
@@ -52,6 +53,7 @@ struct StudyGuideView: View {
                         .foregroundStyle(.secondary)
                 }
                 if total > 0 {
+                    studyButtons
                     progress(done: done, total: total)
                     Picker("Mostrar", selection: $filter) {
                         ForEach(Filter.allCases) { Text($0.label).tag($0) }
@@ -71,6 +73,44 @@ struct StudyGuideView: View {
             .frame(maxWidth: .infinity)
         }
         .background(Color(.systemGroupedBackground))
+        .fullScreenCover(item: $studyMode) { mode in
+            FlashcardsView(mode: mode, stores: [store])
+        }
+    }
+
+    /// Repasar con tarjetas (lo que toca hoy) o hacer un examen de práctica.
+    private var studyButtons: some View {
+        let due = store.dueCards().count
+        return HStack(spacing: 12) {
+            Button { studyMode = .review } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "rectangle.on.rectangle.angled").font(.title3)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Repasar tarjetas").font(.subheadline.weight(.semibold))
+                        Text(due == 0 ? "Al día ✓" : "Hoy te tocan \(due)").font(.caption).opacity(0.85)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity)
+                .foregroundStyle(.white)
+                .background(Theme.accent.gradient, in: RoundedRectangle(cornerRadius: 14))
+            }
+            Button { studyMode = .exam } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "checklist").font(.title3)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Examen de práctica").font(.subheadline.weight(.semibold))
+                        Text("20 preguntas al azar").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity)
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+            }
+        }
+        .buttonStyle(.plain)
     }
 
     private func progress(done: Int, total: Int) -> some View {

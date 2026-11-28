@@ -18,6 +18,8 @@ struct EditorView: View {
     @State private var dockSize: CGSize = .zero
     @State private var showGoToPage = false
     @State private var goToPageText = ""
+    @State private var showOnboarding = false
+    @State private var demoCards = false
 
     // Cuaderno del libro
     @StateObject private var notebook: NotebookStore
@@ -76,6 +78,12 @@ struct EditorView: View {
         .sheet(isPresented: $showSettings) {
             SettingsView().environmentObject(store)
         }
+        .sheet(isPresented: $showOnboarding) {
+            OnboardingView().environmentObject(store)
+        }
+        .fullScreenCover(isPresented: $demoCards) {
+            FlashcardsView(mode: .review, stores: [notebook], startRevealed: true)
+        }
         .fullScreenCover(isPresented: $showLibrary) {
             NavigationStack {
                 NotebookLibraryView()
@@ -118,7 +126,12 @@ struct EditorView: View {
             // Al abrir un PDF ya queda listo el primer color: Pencil marca, dedo navega.
             if editor.tool == .navigate { editor.selectFirstPreset(store: store) }
             editor.onFigure = { image, pageIndex in saveFigure(image, pageIndex: pageIndex) }
-            offerNotebookIfNeeded()
+            if !ProcessInfo.processInfo.arguments.contains("-demo"),
+               !UserDefaults.standard.bool(forKey: OnboardingView.seenKey) {
+                showOnboarding = true
+            } else {
+                offerNotebookIfNeeded()
+            }
             openDemoScreenIfRequested()
         }
         .onDisappear { notebook.saveNow() }
@@ -355,6 +368,11 @@ struct EditorView: View {
         store.settings.appearance = night ? .dark : .system
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
             if args.contains("-demoLegend") { showLegend = true }
+            if args.contains("-demoOnboarding") { showOnboarding = true }
+            if args.contains("-demoCards") {
+                DemoNotebook.populate(notebook, pdf: document.pdf, settings: store)
+                demoCards = true
+            }
             if args.contains("-demoSettings") { showSettings = true }
             if args.contains("-demoLibrary") {
                 DemoNotebook.populate(notebook, pdf: document.pdf, settings: store)

@@ -12,6 +12,10 @@ struct AnnotationItem: Identifiable {
     let text: String
     let color: UIColor
     let tags: [String]
+    /// Dónde está la marca en la página (coordenadas PDF): sirve para saber a qué tema pertenece.
+    var bounds: CGRect = .zero
+    /// Frase completa donde está la marca (para las tarjetas de repaso).
+    var context: String = ""
 }
 
 /// Lista de marcas del PDF con filtros por color y por etiqueta, y exportación.
@@ -172,8 +176,11 @@ struct AnnotationBrowser: View {
                 if text.isEmpty, textTypes.contains(type) {
                     text = page.selection(for: a.bounds)?.string ?? ""
                 }
-                text = text.replacingOccurrences(of: "\n", with: " ")
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                // Círculos, flechas y trazos: el texto que rodean o señalan.
+                if text.isEmpty, ["Ink", "Line", "Circle"].contains(type) {
+                    text = nearbyText(a.bounds, on: page)
+                }
+                text = clean(text)
 
                 let preset = store.nearestPreset(to: a.color)
                 let group: String
@@ -184,10 +191,57 @@ struct AnnotationBrowser: View {
                 }
                 out.append(AnnotationItem(pageIndex: i, page: page, group: group, action: preset?.action,
                                           kind: kind, text: text, color: a.color,
-                                          tags: AnnotationTags.tags(of: a)))
+                                          tags: AnnotationTags.tags(of: a),
+                                          bounds: a.bounds,
+                                          context: sentence(containing: text, on: page)))
             }
         }
         return out
+    }
+
+    private static func clean(_ s: String) -> String {
+        s.replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "  ", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Texto dentro de un círculo o junto a una flecha. Si la marca está en el margen,
+    /// toma el renglón a la misma altura.
+    static func nearbyText(_ rect: CGRect, on page: PDFPage) -> String {
+        let inside = clean(page.selection(for: rect.insetBy(dx: -4, dy: -4))?.string ?? "")
+        if inside.count >= 3 { return String(inside.prefix(140)) }
+        let width = page.bounds(for: .cropBox)
+        let band = CGRect(x: width.minX, y: rect.minY - 6, width: width.width, height: rect.height + 12)
+        let line = clean(page.selection(for: band)?.string ?? "")
+        return String(line.prefix(140))
+    }
+
+    /// La frase del libro que contiene la marca (para convertirla en tarjeta de repaso).
+    static func sentence(containing text: String, on page: PDFPage) -> String {
+        guard text.count >= 3, let raw = page.string, !raw.isEmpty else { return "" }
+        // Mismo largo que el original: \n → espacio (los rangos siguen valiendo).
+        let flat = raw.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " ")
+        let ns = flat as NSString
+        let probe = String(text.prefix(60))
+        let found = ns.range(of: probe, options: [.caseInsensitive, .diacriticInsensitive])
+        guard found.location != NSNotFound else { return "" }
+        let enders = CharacterSet(charactersIn: ".!?;")
+        var start = found.location
+        var steps = 0
+        while start > 0, steps < 320 {
+            let c = ns.character(at: start - 1)
+            if let u = Unicode.Scalar(c), enders.contains(u) { break }
+            start -= 1; steps += 1
+        }
+        var end = found.location + found.length
+        steps = 0
+        while end < ns.length, steps < 320 {
+            let c = ns.character(at: end)
+            end += 1; steps += 1
+            if let u = Unicode.Scalar(c), enders.contains(u) { break }
+        }
+        let s = clean(ns.substring(with: NSRange(location: start, length: end - start)))
+        return String(s.prefix(420))
     }
 
     /// Primer renglón con texto de la página (para identificar dónde está un sello).

@@ -53,6 +53,8 @@ enum DemoNotebook {
         let items = AnnotationBrowser.collect(pdf: pdf, store: settings)
         store.updateMarks(StudyGuide.build(items: items, pdf: pdf))
         for mark in store.studyMarks.prefix(2) { store.toggleReviewed(mark.id) }
+        // Dos tarjetas ya repasadas hoy (para la racha de la biblioteca).
+        for card in store.flashcards.suffix(2) { store.grade(card.id, .good) }
         store.currentPageID = pageID
         store.saveNow()
     }
@@ -60,12 +62,13 @@ enum DemoNotebook {
     /// Otros cuadernos de ejemplo para la pantalla «Mis cuadernos».
     static func populateLibrary() {
         let ink = PKInk(.pen, color: UIColor(red: 0.10, green: 0.18, blue: 0.45, alpha: 1))
-        let examples: [(String, PaperStyle, Int)] = [
-            ("Hernias de la pared abdominal", .lined, 4),
-            ("ATLS — Trauma abdominal", .grid, 7),
-            ("Colecistitis y colangitis", .dotted, 2),
+        let examples: [(String, PaperStyle, Int, [String])] = [
+            ("Hernias de la pared abdominal", .lined, 4, ["Hernia inguinal", "Técnica de Lichtenstein", "Hernia crural"]),
+            ("ATLS — Trauma abdominal", .grid, 7, ["FAST y lavado peritoneal", "Choque hemorrágico", "Lesión esplénica"]),
+            ("Colecistitis y colangitis", .dotted, 2, ["Criterios de Tokio", "Tríada de Charcot"]),
         ]
-        for (title, paper, extraPages) in examples {
+        let cal = Calendar.current
+        for (n, (title, paper, extraPages, topics)) in examples.enumerated() {
             let store = NotebookStore(bookName: title)
             store.resetForDemo()
             store.create()
@@ -85,10 +88,16 @@ enum DemoNotebook {
                 StudyMark(id: "demo-\(i)", pageIndex: i * 3,
                           action: i % 3 == 0 ? .memorize : .question,
                           group: "Demo", kind: "Resaltado", text: "Marca \(i + 1)",
-                          hex: "#9B7BEA", tags: [], topic: "Tema \(i / 4 + 1)")
+                          hex: "#9B7BEA", tags: [], topic: topics[i % topics.count])
             }
             store.updateMarks(marks)
-            for mark in marks.prefix(marks.count / 2 + extraPages) { store.toggleReviewed(mark.id) }
+            // Historial de repaso de la última semana (racha, gráfica y temas débiles).
+            for (i, mark) in marks.enumerated() {
+                let daysBack = (i + n) % 6
+                let when = cal.date(byAdding: .day, value: -daysBack, to: Date()) ?? Date()
+                let grade: StudyCards.Grade = (i % 4 == 0 && n != 2) ? .again : .good
+                store.grade(mark.id, grade, now: when)
+            }
             store.saveNow()
         }
     }

@@ -13,6 +13,15 @@ struct NotebookSummary: Identifiable {
     var questionCount: Int { notebook.studyMarks.filter { $0.action == .question }.count }
     var studyCount: Int { notebook.studyMarks.count }
     var reviewedCount: Int { notebook.studyMarks.filter { notebook.reviewed.contains($0.id) }.count }
+    var dueCount: Int { StudyCards.dueCount(in: notebook) }
+}
+
+/// Resultado de la búsqueda en todos los cuadernos.
+struct SearchHit: Identifiable {
+    let id = UUID()
+    let item: NotebookSummary
+    let mark: StudyMark?
+    let pageTitle: String?
 }
 
 enum NotebookLibrary {
@@ -42,15 +51,124 @@ struct NotebookLibraryView: View {
     @State private var sortByName = false
     @State private var toDelete: NotebookSummary?
     @State private var opened: NotebookSummary?
+    @State private var openSection: NotebookSection?
     @State private var exportFiles: ExportFiles?
     @State private var exportError = false
+    @State private var studyMode: StudySession.Mode?
+    @State private var showNewNotebook = false
+    @State private var newName = ""
 
     private let columns = [GridItem(.adaptive(minimum: 180, maximum: 230), spacing: 28)]
 
+    private var trimmedQuery: String { query.trimmingCharacters(in: .whitespaces) }
+
     private var visible: [NotebookSummary] {
-        let q = query.trimmingCharacters(in: .whitespaces)
+        let q = trimmedQuery
         let list = q.isEmpty ? items : items.filter { $0.title.localizedCaseInsensitiveContains(q) }
         return sortByName ? list.sorted { $0.title.localizedCompare($1.title) == .orderedAscending } : list
+    }
+
+    /// Busca en los nombres de hojas y en las marcas (texto, frase, tema y etiquetas) de todos los cuadernos.
+    private var hits: [SearchHit] {
+        let q = trimmedQuery
+        guard q.count >= 2 else { return [] }
+        var out: [SearchHit] = []
+        for item in items {
+            for page in item.notebook.pages where page.title.localizedCaseInsensitiveContains(q) {
+                out.append(SearchHit(item: item, mark: nil, pageTitle: page.title))
+            }
+            for m in item.notebook.marks where !m.group.hasPrefix("Sello") {
+                if m.text.localizedCaseInsensitiveContains(q) || m.context.localizedCaseInsensitiveContains(q)
+                    || m.topic.localizedCaseInsensitiveContains(q) || m.tags.contains(where: { $0.localizedCaseInsensitiveContains(q) }) {
+                    out.append(SearchHit(item: item, mark: m, pageTitle: nil))
+                }
+            }
+            if out.count > 200 { break }
+        }
+        return out
+    }
+
+    @ViewBuilder
+    private var searchResults: some View {
+        let books = visible
+        let found = hits
+        if books.isEmpty && found.isEmpty {
+            ContentUnavailableView.search(text: trimmedQuery)
+        } else {
+            if !books.isEmpty {
+                Text("Cuadernos").font(.title3.weight(.bold))
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 30) {
+                    ForEach(books) { item in
+                        Button { open(item) } label: { NotebookCover(item: item) }
+                            .buttonStyle(.plain)
+                    }
+                }
+            }
+            if !found.isEmpty {
+                Text("En tus marcas y hojas (\(found.count))").font(.title3.weight(.bold))
+                VStack(spacing: 0) {
+                    ForEach(found) { hit in
+                        Button {
+                            if let title = hit.pageTitle, let page = hit.item.notebook.pages.first(where: { $0.title == title }) {
+                                open(hit.item, section: .page(page.id))
+                            } else {
+                                open(hit.item, section: .guide)
+                            }
+                        } label: { hitRow(hit) }
+                        .buttonStyle(.plain)
+                        Divider().padding(.leading, 44)
+                    }
+                }
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+            }
+        }
+    }
+
+    private func hitRow(_ hit: SearchHit) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            if let m = hit.mark {
+                Image(systemName: StudyGuide.symbol(for: m.action))
+                    .foregroundStyle(Color(UIColor(hex: m.hex).darker(0.2)))
+                    .frame(width: 20)
+            } else {
+                Image(systemName: "doc.text").foregroundStyle(.secondary).frame(width: 20)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(hit.mark?.displayText ?? hit.pageTitle ?? "")
+                    .font(.body)
+                    .lineLimit(2)
+                    .foregroundStyle(.primary)
+                Text(hit.mark.map { "\(hit.item.title) · \($0.topic) · p. \($0.pageIndex + 1)" }
+                     ?? "\(hit.item.title) · hoja")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+    }
+
+    private func open(_ item: NotebookSummary, section: NotebookSection? = nil) {
+        openSection = section
+        opened = item
+    }
+
+    private func createNotebook() {
+        let name = NotebookStore.safeName(newName.isEmpty ? "Cuaderno \(items.count + 1)" : newName)
+        newName = ""
+        let store = NotebookStore(bookName: name)
+        if !store.exists {
+            store.create()
+            store.saveNow()
+        }
+        let summary = NotebookSummary(id: store.folder, notebook: store.notebook ?? Notebook(bookTitle: name, pages: []),
+                                      firstPage: nil)
+        open(summary, section: store.pages.first.map { .page($0.id) })
+        Task { await reload(checkSync: false) }
     }
 
     var body: some View {
@@ -62,20 +180,33 @@ struct NotebookLibraryView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.top, 60)
                 } else if items.isEmpty {
-                    ContentUnavailableView(
-                        "Aún no hay cuadernos",
-                        systemImage: "books.vertical",
-                        description: Text("Abre un libro y toca 📖 «Cuaderno» en la barra superior. Cada libro tiene el suyo, con guía de estudio y anexos que se llenan solos.")
-                    )
+                    ContentUnavailableView {
+                        Label("Aún no hay cuadernos", systemImage: "books.vertical")
+                    } description: {
+                        Text("Abre un libro y toca 📖 «Cuaderno» en la barra superior: cada libro tiene el suyo, con guía de estudio, tarjetas y anexos que se llenan solos. También puedes crear un cuaderno suelto para clases o casos clínicos.")
+                    } actions: {
+                        Button { showNewNotebook = true } label: { Label("Nuevo cuaderno", systemImage: "plus") }
+                            .buttonStyle(.borderedProminent)
+                    }
                     .padding(.top, 40)
+                } else if !trimmedQuery.isEmpty {
+                    searchResults
                 } else {
+                    StudyHomePanel(items: items,
+                                   onReview: { studyMode = .review },
+                                   onExam: { studyMode = .exam },
+                                   onOpen: { open($0) })
                     summaryStrip
+                    Text("Tus cuadernos")
+                        .font(.title3.weight(.bold))
+                        .padding(.top, 4)
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 30) {
                         ForEach(visible) { item in
-                            Button { opened = item } label: { NotebookCover(item: item) }
+                            Button { open(item) } label: { NotebookCover(item: item) }
                                 .buttonStyle(.plain)
                                 .contextMenu { menu(item) }
                         }
+                        NewNotebookTile { showNewNotebook = true }
                     }
                 }
             }
@@ -83,7 +214,7 @@ struct NotebookLibraryView: View {
         }
         .background(Color(.systemGroupedBackground))
         .navigationTitle("Cuadernos")
-        .searchable(text: $query, prompt: "Buscar cuaderno")
+        .searchable(text: $query, prompt: "Buscar en cuadernos y marcas")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Menu {
@@ -95,12 +226,27 @@ struct NotebookLibraryView: View {
                     Label("Ordenar", systemImage: "arrow.up.arrow.down")
                 }
             }
+            ToolbarItem(placement: .topBarLeading) {
+                Button { showNewNotebook = true } label: {
+                    Label("Nuevo cuaderno", systemImage: "plus")
+                }
+            }
         }
         .refreshable { await reload(checkSync: true) }
         .task(id: sync.pulse) { await reload(checkSync: false) }
         .fullScreenCover(item: $opened, onDismiss: { Task { await reload(checkSync: false) } }) { item in
-            NotebookReader(bookName: item.title)
+            NotebookReader(bookName: item.title, section: openSection)
                 .environmentObject(settings)
+        }
+        .fullScreenCover(item: $studyMode, onDismiss: { Task { await reload(checkSync: false) } }) { mode in
+            FlashcardsView(mode: mode, stores: items.map { NotebookStore(bookName: $0.title) })
+        }
+        .alert("Nuevo cuaderno", isPresented: $showNewNotebook) {
+            TextField("Nombre (p. ej. «Guardia de cirugía»)", text: $newName)
+            Button("Crear") { createNotebook() }
+            Button("Cancelar", role: .cancel) { newName = "" }
+        } message: {
+            Text("Un cuaderno suelto, sin libro: para clases, casos clínicos o guardias.")
         }
         .confirmationDialog(
             "¿Eliminar el cuaderno de «\(toDelete?.title ?? "")»?",
@@ -152,7 +298,8 @@ struct NotebookLibraryView: View {
 
     @ViewBuilder
     private func menu(_ item: NotebookSummary) -> some View {
-        Button { opened = item } label: { Label("Abrir", systemImage: "book") }
+        Button { open(item) } label: { Label("Abrir", systemImage: "book") }
+        Button { open(item, section: .guide) } label: { Label("Guía de estudio", systemImage: "list.star") }
         Menu {
             ForEach(NotebookExporter.Format.allCases) { format in
                 Button { export(item, format) } label: { Label(format.label, systemImage: format.symbol) }
@@ -269,8 +416,10 @@ struct NotebookReader: View {
     @StateObject private var store: NotebookStore
     @StateObject private var editor = EditorState()
 
-    init(bookName: String) {
-        _store = StateObject(wrappedValue: NotebookStore(bookName: bookName))
+    init(bookName: String, section: NotebookSection? = nil) {
+        let store = NotebookStore(bookName: bookName)
+        store.requestedSection = section
+        _store = StateObject(wrappedValue: store)
     }
 
     var body: some View {

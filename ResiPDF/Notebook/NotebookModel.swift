@@ -149,9 +149,46 @@ struct StudyMark: Codable, Hashable, Identifiable {
     var tags: [String]
     /// Tema del libro al que pertenece (capítulo o sección del índice).
     var topic: String
+    /// Frase completa del libro donde está la marca (para las tarjetas de repaso).
+    var context: String = ""
+    /// Altura en la página (coordenadas PDF, mayor = más arriba). Ordena las marcas como en el libro.
+    var y: Double = 0
 
     var color: UIColor { UIColor(hex: hex) }
     var displayText: String { text.isEmpty ? "(\(kind.lowercased()))" : text }
+}
+
+extension StudyMark {
+    enum CodingKeys: String, CodingKey {
+        case id, pageIndex, action, group, kind, text, hex, tags, topic, context, y
+    }
+
+    /// Tolerante: las marcas guardadas por versiones anteriores siguen leyéndose.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        pageIndex = try c.decodeIfPresent(Int.self, forKey: .pageIndex) ?? 0
+        action = try? c.decodeIfPresent(ReviewAction.self, forKey: .action)
+        group = try c.decodeIfPresent(String.self, forKey: .group) ?? ""
+        kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? ""
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        hex = try c.decodeIfPresent(String.self, forKey: .hex) ?? "#9B7BEA"
+        tags = (try? c.decodeIfPresent([String].self, forKey: .tags)) ?? []
+        topic = try c.decodeIfPresent(String.self, forKey: .topic) ?? ""
+        context = try c.decodeIfPresent(String.self, forKey: .context) ?? ""
+        y = try c.decodeIfPresent(Double.self, forKey: .y) ?? 0
+    }
+}
+
+/// Estado de repaso espaciado de una tarjeta (algoritmo tipo Anki / SM-2).
+struct CardState: Codable, Hashable {
+    var ease: Double = 2.5
+    /// Días hasta el próximo repaso.
+    var interval: Int = 0
+    var reps: Int = 0
+    var lapses: Int = 0
+    var due: Date = .distantPast
+    var last: Date?
 }
 
 /// Cuaderno de un libro.
@@ -162,6 +199,10 @@ struct Notebook: Codable {
     var marks: [StudyMark] = []
     /// Marcas que ya repasaste (por id).
     var reviewed: Set<String> = []
+    /// Repaso espaciado: estado de cada tarjeta (por id de marca).
+    var cards: [String: CardState] = [:]
+    /// Tarjetas repasadas por día («2026-11-28»: 14). Sirve para la racha y las estadísticas.
+    var studyLog: [String: Int] = [:]
     var coverHex: String = "#3B6FD9"
     var created = Date()
     var modified = Date()
@@ -180,7 +221,7 @@ struct Notebook: Codable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case bookTitle, pages, figures, marks, reviewed, coverHex, created, modified
+        case bookTitle, pages, figures, marks, reviewed, cards, studyLog, coverHex, created, modified
     }
 
     /// Tolerante: los cuadernos guardados con versiones anteriores siguen abriéndose.
@@ -191,6 +232,8 @@ struct Notebook: Codable {
         figures = (try? c.decodeIfPresent([NotebookFigure].self, forKey: .figures)) ?? []
         marks = (try? c.decodeIfPresent([StudyMark].self, forKey: .marks)) ?? []
         reviewed = (try? c.decodeIfPresent(Set<String>.self, forKey: .reviewed)) ?? []
+        cards = (try? c.decodeIfPresent([String: CardState].self, forKey: .cards)) ?? [:]
+        studyLog = (try? c.decodeIfPresent([String: Int].self, forKey: .studyLog)) ?? [:]
         coverHex = (try? c.decodeIfPresent(String.self, forKey: .coverHex)) ?? "#3B6FD9"
         created = try c.decodeIfPresent(Date.self, forKey: .created) ?? Date()
         modified = try c.decodeIfPresent(Date.self, forKey: .modified) ?? Date()

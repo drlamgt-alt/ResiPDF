@@ -273,6 +273,42 @@ final class NotebookStore: ObservableObject {
         }
     }
 
+    // MARK: - Tarjetas (repaso espaciado)
+
+    var cardStates: [String: CardState] { notebook?.cards ?? [:] }
+    var studyLog: [String: Int] { notebook?.studyLog ?? [:] }
+
+    /// Tarjetas que se pueden hacer con las marcas de este cuaderno.
+    var flashcards: [Flashcard] { notebook.map { StudyCards.cards(for: $0) } ?? [] }
+
+    /// Tarjetas que tocan hoy (vencidas + nuevas, con un tope de nuevas por día).
+    func dueCards(now: Date = Date()) -> [Flashcard] {
+        guard let nb = notebook else { return [] }
+        return StudyCards.due(in: nb, now: now)
+    }
+
+    /// Guarda tu respuesta a una tarjeta y programa el próximo repaso.
+    func grade(_ cardID: String, _ grade: StudyCards.Grade, now: Date = Date()) {
+        mutate(structural: false) { nb in
+            let old = nb.cards[cardID] ?? CardState()
+            nb.cards[cardID] = StudyCards.schedule(old, grade, now: now)
+            nb.studyLog[StudyCards.dayKey(now), default: 0] += 1
+            if grade != .again { nb.reviewed.insert(cardID) }
+        }
+        revision += 1
+    }
+
+    /// Solo apunta que estudiaste (examen de práctica), sin mover el repaso salvo si fallaste.
+    func logExamAnswer(_ cardID: String, correct: Bool, now: Date = Date()) {
+        if !correct {
+            grade(cardID, .again, now: now)
+            return
+        }
+        mutate(structural: false) { nb in
+            nb.studyLog[StudyCards.dayKey(now), default: 0] += 1
+        }
+    }
+
     func updateDrawing(_ id: UUID, _ data: Data) {
         mutate(structural: false) { nb in
             if let i = nb.pages.firstIndex(where: { $0.id == id }) { nb.pages[i].drawing = data }

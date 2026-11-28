@@ -1,0 +1,38 @@
+// swift-tools-version: 5.9
+
+import PackageDescription
+import AppleProductTypes
+
+let package = Package(
+    name: "ResiPDF",
+    platforms: [
+        .iOS("17.0")
+    ],
+    products: [
+        .iOSApplication(
+            name: "ResiPDF",
+            targets: ["AppModule"],
+            bundleIdentifier: "com.resipdf.playgrounds",
+            teamIdentifier: "",
+            displayVersion: "1.0",
+            bundleVersion: "1",
+            appIcon: .asset("AppIcon"),
+            accentColor: .presetColor(.indigo),
+            supportedDeviceFamilies: [
+                .pad
+            ],
+            supportedInterfaceOrientations: [
+                .portrait,
+                .landscapeRight,
+                .landscapeLeft,
+                .portraitUpsideDown(.when(deviceFamilies: [.pad]))
+            ]
+        )
+    ],
+    targets: [
+        .executableTarget(
+            name: "AppModule",
+            path: "."
+        )
+    ]
+)

@@ -82,8 +82,15 @@ jobs:
           shoot "$PRO"  13-leyenda-7-colores -demoLegend
           shoot "$PRO"  14-modo-noche -demoNight
           shoot "$PRO"  15-noche-cuaderno -demoNight -demoNotebook
+          shoot "$PRO"  16-tarjetas -demoCards
+          shoot "$PRO"  17-bienvenida -demoOnboarding
           shoot "$MINI" 7-editor-ipad-mini
           ls -la capturas
+
+      - name: Capturas para el App Store (con titulares)
+        run: |
+          python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
+          python3 scripts/tienda.py capturas capturas
 
       - name: Publicar capturas
         uses: softprops/action-gh-release@v2
