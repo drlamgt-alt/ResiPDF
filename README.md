@@ -58,6 +58,17 @@ Una app de iPad tiene que compilarse en un Mac. Aquí lo hace **GitHub** por ti,
 | Actualizaciones | Llegan solas a la app TestFlight | Desde SideStore (fuente `apps.json`) |
 | Revisión de Apple | No (pruebas internas) | No |
 
+### Probarla YA, gratis y solo con el iPad: Swift Playgrounds
+
+1. Instala **Swift Playgrounds** (gratis, de Apple) desde el App Store.
+2. En Safari abre `https://github.com/drlamgt-alt/ResiPDF/releases/download/latest/ResiPDF.swiftpm.zip`.
+   - Se descarga a **Archivos → Descargas**. Toca el .zip y se descomprime en **ResiPDF.swiftpm**.
+3. Toca **ResiPDF.swiftpm**: se abre en Swift Playgrounds. Pulsa ▶︎ (**Ejecutar**).
+   - La primera vez tarda 1–2 minutos en compilar.
+4. Para pantalla completa, toca el icono de la app en la vista previa.
+
+En esta versión el PDF se abre desde el botón **«Abrir un PDF»**, no desde «Compartir». Las marcas se guardan en el mismo PDF al tocar **Inicio** o al salir. No aparece como icono propio en la pantalla de inicio: se abre desde Swift Playgrounds. Cada versión nueva hay que descargarla otra vez.
+
 ### A. TestFlight: todo desde el iPad (Safari)
 
 👉 **Guía completa, incluida la venta en el App Store: [APP_STORE.md](APP_STORE.md)**. Lo que sigue es solo el resumen.
