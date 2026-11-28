@@ -208,10 +208,13 @@ struct AnnotationBrowser: View {
     /// Texto dentro de un círculo o junto a una flecha. Si la marca está en el margen,
     /// toma el renglón a la misma altura.
     static func nearbyText(_ rect: CGRect, on page: PDFPage) -> String {
-        let inside = clean(page.selection(for: rect.insetBy(dx: -4, dy: -4))?.string ?? "")
+        // Lo que queda DENTRO del círculo (se encoge un poco para no tomar letras vecinas).
+        let inner = rect.insetBy(dx: rect.width * 0.12, dy: rect.height * 0.15)
+        let inside = clean(page.selection(for: inner)?.string ?? "")
         if inside.count >= 3 { return String(inside.prefix(140)) }
-        let width = page.bounds(for: .cropBox)
-        let band = CGRect(x: width.minX, y: rect.minY - 6, width: width.width, height: rect.height + 12)
+        // Flecha en el margen: solo el renglón a la altura de su centro.
+        let box = page.bounds(for: .cropBox)
+        let band = CGRect(x: box.minX, y: rect.midY - 3, width: box.width, height: 6)
         let line = clean(page.selection(for: band)?.string ?? "")
         return String(line.prefix(140))
     }
