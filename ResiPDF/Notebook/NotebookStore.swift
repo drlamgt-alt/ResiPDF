@@ -93,21 +93,34 @@ final class NotebookStore: ObservableObject {
 
     private func apply(_ data: Data?, date: Date?, from url: URL) {
         guard url == fileURL else { return }   // cambió la carpeta mientras se leía
-        guard let data, let nb = try? JSONDecoder().decode(Notebook.self, from: data) else {
+        // Versiones en conflicto de iCloud (dos dispositivos guardaron sin conexión): se unen todas.
+        let conflicts = ICloudConflicts.versions(of: url)
+        var incoming = data.flatMap { try? JSONDecoder().decode(Notebook.self, from: $0) }
+        for v in conflicts {
+            guard let d = ICloudConflicts.data(of: v),
+                  let other = try? JSONDecoder().decode(Notebook.self, from: d) else { continue }
+            incoming = incoming.map { NotebookMerge.merge($0, other) } ?? other
+        }
+        guard var nb = incoming else {
             if notebook != nil {
                 // La carpeta cambió y aquí no hay cuaderno: se guarda el actual en la nueva.
                 saveNow()
             }
             return
         }
-        // Nunca se reemplaza un cuaderno por una versión más antigua.
-        if let current = notebook, current.modified > nb.modified {
-            saveNow()
-            return
+        // Lo de este dispositivo y lo que llegó se UNEN (nada se pisa ni se pierde).
+        var needsWrite = !conflicts.isEmpty
+        if let current = notebook {
+            let merged = NotebookMerge.merge(current, nb)
+            if Self.encoded(merged) != Self.encoded(nb) { needsWrite = true }
+            nb = merged
         }
         notebook = nb
         knownFileDate = date
         hasUnsavedChanges = false
+        if needsWrite {
+            writeMerged(nb, conflicts: conflicts)
+        }
         imageCache.removeAllObjects()
         if let id = currentPageID, !nb.pages.contains(where: { $0.id == id }) { currentPageID = nil }
         loadCount += 1
@@ -127,9 +140,30 @@ final class NotebookStore: ObservableObject {
             saveNow()                   // carpeta nueva y vacía: se guarda aquí
             return
         }
-        if let known = knownFileDate, date.timeIntervalSince(known) < 0.5 { return }
-        if hasUnsavedChanges { saveNow() }   // gana lo último que escribiste en este iPad
-        else { load() }
+        if let known = knownFileDate, date.timeIntervalSince(known) < 0.5,
+           ICloudConflicts.versions(of: url).isEmpty { return }
+        // Llegó una versión de otro dispositivo: se une con la de aquí (aunque haya cambios sin guardar).
+        load()
+    }
+
+    private static func encoded(_ nb: Notebook) -> Data? {
+        let e = JSONEncoder()
+        e.outputFormatting = .sortedKeys
+        return try? e.encode(nb)
+    }
+
+    /// Guarda la versión unida y marca resueltos los conflictos de iCloud.
+    private func writeMerged(_ nb: Notebook, conflicts: [NSFileVersion]) {
+        guard let data = try? JSONEncoder().encode(nb) else { return }
+        do {
+            try CoordinatedFile.write(data, to: fileURL)
+            knownFileDate = CoordinatedFile.modificationDate(fileURL)
+            hasUnsavedChanges = false
+            ICloudConflicts.resolve(conflicts, at: fileURL)
+        } catch {
+            hasUnsavedChanges = true
+            print("No se pudo guardar el cuaderno unido: \(error)")
+        }
     }
 
     func create() {
@@ -165,7 +199,12 @@ final class NotebookStore: ObservableObject {
 
     private func mutate(structural: Bool = true, _ change: (inout Notebook) -> Void) {
         guard var nb = notebook else { return }
+        let before = Dictionary(nb.pages.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         change(&nb)
+        // Cada hoja que cambió suma un cambio de ESTE dispositivo (para unir sin perder nada).
+        for i in nb.pages.indices where before[nb.pages[i].id] != nb.pages[i] {
+            nb.pages[i].versions[DeviceID.current, default: 0] += 1
+        }
         nb.modified = Date()
         notebook = nb
         hasUnsavedChanges = true
@@ -182,7 +221,27 @@ final class NotebookStore: ObservableObject {
 
     func saveNow() {
         saveWork?.cancel()
-        guard let nb = notebook else { return }
+        guard var nb = notebook else { return }
+        // Si otro dispositivo guardó mientras tanto, primero se une con lo suyo.
+        let url = fileURL
+        let date = CoordinatedFile.modificationDate(url)
+        let conflicts = ICloudConflicts.versions(of: url)
+        if let date, knownFileDate == nil || date.timeIntervalSince(knownFileDate!) > 0.5 || !conflicts.isEmpty,
+           CoordinatedFile.isLocal(url) {
+            var remotes = conflicts.compactMap { ICloudConflicts.data(of: $0) }
+            if let d = CoordinatedFile.read(url) { remotes.insert(d, at: 0) }
+            for d in remotes {
+                if let other = try? JSONDecoder().decode(Notebook.self, from: d) { nb = NotebookMerge.merge(nb, other) }
+            }
+            if Self.encoded(nb) != Self.encoded(notebook!) {
+                notebook = nb
+                loadCount += 1
+                revision += 1
+            }
+            writeMerged(nb, conflicts: conflicts)
+            NotebookBackups.snapshot(bookName, data: (try? JSONEncoder().encode(nb)) ?? Data())
+            return
+        }
         do {
             let data = try JSONEncoder().encode(nb)
             NotebookBackups.snapshot(bookName, data: data)
@@ -217,7 +276,8 @@ final class NotebookStore: ObservableObject {
 
     func deletePage(_ id: UUID) {
         mutate { nb in
-            guard nb.pages.count > 1 else { return }
+            guard nb.pages.count > 1, let page = nb.pages.first(where: { $0.id == id }) else { return }
+            nb.deletedPages[id.uuidString] = page.versions
             nb.pages.removeAll { $0.id == id }
         }
     }
@@ -414,7 +474,10 @@ final class NotebookStore: ObservableObject {
     }
 
     func deleteFigure(_ id: UUID) {
-        mutate { nb in nb.figures.removeAll { $0.id == id } }
+        mutate { nb in
+            nb.deletedFigures.insert(id.uuidString)
+            nb.figures.removeAll { $0.id == id }
+        }
     }
 
     /// Devuelve la figura si ya está en el iPad. Si iCloud aún la está bajando, devuelve nil

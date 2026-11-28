@@ -196,7 +196,7 @@ struct NotebookLibraryView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                if trimmedQuery.isEmpty {
+                if trimmedQuery.isEmpty, UIDevice.current.userInterfaceIdiom != .phone {
                     BookShelfView(onOpen: openBook, onOpenOther: { pickingBook = true })
                 }
                 SyncStatusBanner()
@@ -263,7 +263,10 @@ struct NotebookLibraryView: View {
             }
         }
         .refreshable { await reload(checkSync: true) }
-        .task(id: sync.pulse) { await reload(checkSync: false) }
+        .task(id: sync.pulse) {
+            OfflineKeeper.keepEverythingDownloaded()
+            await reload(checkSync: false)
+        }
         .fullScreenCover(item: $opened, onDismiss: { Task { await reload(checkSync: false) } }) { item in
             NotebookReader(bookName: item.title, section: openSection)
                 .environmentObject(settings)

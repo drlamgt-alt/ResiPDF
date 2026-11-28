@@ -7,6 +7,8 @@ struct OpenedBook: Identifiable {
     let document: PDFFileDocument
     let name: String
     let url: URL?
+    /// Marcas que tenía el archivo al abrirlo (para unir las que añada otro dispositivo).
+    var base = MarkKeys()
 }
 
 /// Abre un PDF desde su URL y guarda las marcas en el MISMO archivo.
@@ -19,17 +21,30 @@ enum BookOpener {
             return .failure(BookError("No se pudo leer «\(url.lastPathComponent)». Si está en iCloud, espera a que se descargue y vuelve a intentarlo."))
         }
         if pdf.isLocked { return .failure(BookError("Este PDF tiene contraseña y no se puede abrir.")) }
+        // Marcas hechas sin conexión en otro dispositivo (conflicto de iCloud): se suman y se guarda.
+        let merged = PDFMarksMerge.mergeConflicts(into: pdf, url: url)
+        if !merged.versions.isEmpty, let joined = pdf.dataRepresentation(),
+           (try? CoordinatedFile.write(joined, to: url)) != nil {
+            ICloudConflicts.resolve(merged.versions, at: url)
+        }
         return .success(OpenedBook(document: PDFFileDocument(pdf: pdf),
-                                   name: url.deletingPathExtension().lastPathComponent, url: url))
+                                   name: url.deletingPathExtension().lastPathComponent, url: url,
+                                   base: MarkKeys(PDFMarksMerge.keys(of: pdf))))
     }
 
     @discardableResult
     static func save(_ book: OpenedBook) -> BookError? {
-        guard let url = book.url, let data = try? book.document.snapshot(contentType: .pdf) else { return nil }
+        guard let url = book.url else { return nil }
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
+        // Si otro dispositivo guardó marcas en este libro mientras leías, se suman antes de guardar.
+        if CoordinatedFile.isLocal(url), let disk = CoordinatedFile.read(url).flatMap({ PDFDocument(data: $0) }) {
+            PDFMarksMerge.mergeNew(from: disk, into: book.document.pdf, openedWith: book.base.keys)
+        }
+        guard let data = try? book.document.snapshot(contentType: .pdf) else { return nil }
         do {
             try CoordinatedFile.write(data, to: url)
+            book.base.keys = PDFMarksMerge.keys(of: book.document.pdf)
             return nil
         } catch {
             return BookError("No se pudieron guardar las marcas en «\(url.lastPathComponent)».")
@@ -72,4 +87,10 @@ struct BookEditorCover: View {
             if phase != .active { BookOpener.save(book) }
         }
     }
+}
+
+/// Marcas conocidas del archivo en disco (se actualiza en cada guardado).
+final class MarkKeys {
+    var keys: Set<String>
+    init(_ keys: Set<String> = []) { self.keys = keys }
 }

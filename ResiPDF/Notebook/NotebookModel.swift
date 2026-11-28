@@ -117,6 +117,9 @@ struct NotebookPage: Codable, Identifiable {
     var drawing = Data()
     var images: [NotebookImage] = []
     var created = Date()
+    /// Cuántas veces la cambió cada dispositivo (reloj vectorial). Sirve para unir sin perder
+    /// nada lo que escribiste sin conexión en dos dispositivos a la vez.
+    var versions: [String: Int] = [:]
 
     init(title: String, paper: PaperStyle, tint: PaperTint = .white) {
         self.title = title
@@ -124,7 +127,7 @@ struct NotebookPage: Codable, Identifiable {
         self.tint = tint
     }
 
-    enum CodingKeys: String, CodingKey { case id, title, paper, tint, template, drawing, images, created }
+    enum CodingKeys: String, CodingKey { case id, title, paper, tint, template, drawing, images, created, versions }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -136,6 +139,15 @@ struct NotebookPage: Codable, Identifiable {
         drawing = try c.decodeIfPresent(Data.self, forKey: .drawing) ?? Data()
         images = (try? c.decodeIfPresent([NotebookImage].self, forKey: .images)) ?? []
         created = try c.decodeIfPresent(Date.self, forKey: .created) ?? Date()
+        versions = (try? c.decodeIfPresent([String: Int].self, forKey: .versions)) ?? [:]
+    }
+}
+
+extension NotebookPage: Equatable {
+    /// Mismo contenido (sin contar el reloj de versiones).
+    static func == (a: NotebookPage, b: NotebookPage) -> Bool {
+        a.id == b.id && a.title == b.title && a.paper == b.paper && a.tint == b.tint &&
+            a.template == b.template && a.drawing == b.drawing && a.images == b.images
     }
 }
 
@@ -220,6 +232,11 @@ struct Notebook: Codable {
     var coverHex: String = "#3B6FD9"
     var created = Date()
     var modified = Date()
+    /// Hojas borradas (id → versiones que tenía al borrarla). Así un dispositivo que aún no
+    /// sabía del borrado no la «revive», pero si la editó después, no se pierde.
+    var deletedPages: [String: [String: Int]] = [:]
+    /// Figuras borradas (id).
+    var deletedFigures: Set<String> = []
 
     /// Tamaño lógico de cada hoja (proporción A4). Es igual en iPad mini y Pro,
     /// así los trazos se ven idénticos en todos los dispositivos.
@@ -235,7 +252,8 @@ struct Notebook: Codable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case bookTitle, pages, figures, marks, reviewed, cards, studyLog, subject, coverHex, created, modified
+        case bookTitle, pages, figures, marks, reviewed, cards, studyLog, subject, coverHex, created, modified,
+             deletedPages, deletedFigures
     }
 
     /// Tolerante: los cuadernos guardados con versiones anteriores siguen abriéndose.
@@ -252,6 +270,8 @@ struct Notebook: Codable {
         coverHex = (try? c.decodeIfPresent(String.self, forKey: .coverHex)) ?? "#3B6FD9"
         created = try c.decodeIfPresent(Date.self, forKey: .created) ?? Date()
         modified = try c.decodeIfPresent(Date.self, forKey: .modified) ?? Date()
+        deletedPages = (try? c.decodeIfPresent([String: [String: Int]].self, forKey: .deletedPages)) ?? [:]
+        deletedFigures = (try? c.decodeIfPresent(Set<String>.self, forKey: .deletedFigures)) ?? []
     }
 
     /// Marcas que van a la guía de estudio (sin sellos ni comentarios sueltos).

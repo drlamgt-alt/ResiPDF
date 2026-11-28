@@ -142,6 +142,18 @@ struct EditorView: View {
             // Al abrir un PDF ya queda listo el primer color: Pencil marca, dedo navega.
             if editor.tool == .navigate { editor.selectFirstPreset(store: store) }
             editor.onFigure = { image, pageIndex in saveFigure(image, pageIndex: pageIndex) }
+            // Abierto desde Archivos: si hay versiones en conflicto (marcas sin conexión en otro
+            // dispositivo), se suman sus marcas y el documento queda pendiente de guardar.
+            if let url = fileURL, !ProcessInfo.processInfo.arguments.contains("-demo") {
+                let merged = PDFMarksMerge.mergeConflicts(into: document.pdf, url: url)
+                if merged.added > 0 {
+                    undoManager?.registerUndo(withTarget: document) { _ in }
+                    undoManager?.setActionName("Unir marcas de otro dispositivo")
+                    editor.annotationsVersion += 1
+                    editor.showToast("Se unieron \(merged.added) marcas hechas en otro dispositivo")
+                }
+                for v in merged.versions { v.isResolved = true }
+            }
             if !ProcessInfo.processInfo.arguments.contains("-demo") {
                 // Seguir donde te quedaste y registrar el libro en «Seguir leyendo».
                 let last = BookShelf.shared.record(bookName)?.lastPage ?? 0

@@ -7,6 +7,8 @@ enum AppLauncher {
     static func main() {
         if CommandLine.arguments.contains("-demo") {
             DemoApp.main()
+        } else if UIDevice.current.userInterfaceIdiom == .phone {
+            ResiPhoneApp.main()
         } else if #available(iOS 18.0, *) {
             ResiPDFAppWithHome.main()
         } else {
@@ -90,5 +92,43 @@ struct NotebooksWindow: View {
         }
         .tint(Theme.accent)
         .preferredColorScheme(store.settings.appearance.scheme)
+    }
+}
+
+/// iPhone: la app es para tus CUADERNOS (repasar tarjetas, guía de estudio, materias, dudas,
+/// escribir en las hojas). Los PDF se marcan en el iPad; aquí ves todo lo que marcaste.
+/// Funciona sin conexión: lo que hagas se guarda en el teléfono y se une al volver la conexión.
+struct ResiPhoneApp: App {
+    @StateObject private var store = SettingsStore()
+
+    var body: some Scene {
+        WindowGroup {
+            PhoneHome()
+                .environmentObject(store)
+                .tint(Theme.accent)
+                .preferredColorScheme(store.settings.appearance.scheme)
+        }
+    }
+}
+
+struct PhoneHome: View {
+    @EnvironmentObject private var store: SettingsStore
+    @State private var showSettings = false
+
+    var body: some View {
+        NavigationStack {
+            NotebookLibraryView()
+                .navigationTitle("Mis cuadernos")
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { showSettings = true } label: {
+                            Label("Preferencias", systemImage: "gearshape")
+                        }
+                    }
+                }
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsView().environmentObject(store)
+        }
     }
 }
