@@ -33,7 +33,7 @@ jobs:
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
             -derivedDataPath build \
-            MARKETING_VERSION=1.0.${{ github.run_number }} \
+            MARKETING_VERSION=$(cut -d. -f2-4 VERSION) \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \

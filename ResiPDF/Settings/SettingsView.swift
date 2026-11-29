@@ -39,6 +39,14 @@ struct SettingsView: View {
                 speedSection
                 readingSection
                 stampsSection
+                Section {
+                    LabeledContent(Brand.dotted, value: AppVersion.current)
+                    LabeledContent("Fecha de la versión", value: AppVersion.date)
+                } header: {
+                    Text("Acerca de")
+                } footer: {
+                    Text("\(Brand.meaning). Formato de versión: V.AA.MM.DD.N (año, mes, día y número de entrega de ese día).")
+                }
             }
             .navigationTitle("Preferencias")
             .toolbar {

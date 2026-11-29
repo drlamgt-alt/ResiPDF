@@ -80,6 +80,9 @@ struct BrandIntroPage: View {
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Theme.accent)
                     .padding(.top, 8)
+                Text("Versión \(AppVersion.current)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
                     .padding(.bottom, 30)
             }
             .padding(.horizontal, 24)

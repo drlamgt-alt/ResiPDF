@@ -1,4 +1,4 @@
-# Copias de BISTURÍ (antes ResiPDF) en DOS lugares, con la misma organización:
+﻿# Copias de BISTURÍ (antes ResiPDF) en DOS lugares, con la misma organización:
 #   C:\Users\<tú>\Downloads\BISTURI
 #   C:\Users\<tú>\Documents\Claude\BISTURI
 #
@@ -21,13 +21,12 @@ $destinos = @(
     (Join-Path $env:USERPROFILE "Documents\Claude\BISTURI")
 )
 
-# Versión: la .ipa más reciente de Versiones (ResiPDF_v1.0.NN_fecha.ipa).
-$ultima = Get-ChildItem (Join-Path $proyecto "Versiones") -Filter "*.ipa" -ErrorAction SilentlyContinue |
-    Sort-Object LastWriteTime -Descending | Select-Object -First 1
-$version = if ($ultima -and $ultima.Name -match "_v([\d\.]+)_") { $Matches[1] } else { "sin-version" }
+# Versión actual (formato V.AA.MM.DD.N), la escribe scripts\version.ps1.
+$archivoVersion = Join-Path $proyecto "VERSION"
+$version = if (Test-Path $archivoVersion) { ([IO.File]::ReadAllText($archivoVersion)).Trim() } else { "sin-version" }
 $sello = Get-Date -Format "yyyy-MM-dd_HH-mm"
 $limpia = ($Descripcion -replace '[^\w\-]+', '-').Trim('-')
-$nombreCopia = "${sello}_v${version}_$limpia"
+$nombreCopia = "${sello}_${version}_$limpia"
 
 $excluir = @(".git", "Versiones", "capturas", "ResiPDF.swiftpm", "build", "DerivedData")
 
@@ -51,9 +50,7 @@ foreach ($dest in $destinos) {
     # Subir: solo lo último.
     $subir = Join-Path $dest "Subir"
     Get-ChildItem $subir -File | Remove-Item -Force
-    if ($ultima) {
-        $base = $ultima.BaseName
-        Get-ChildItem (Join-Path $proyecto "Versiones") -Filter "$base*" | Copy-Item -Destination $subir
+    Get-ChildItem (Join-Path $proyecto "Versiones") -Filter "BISTURI_$version*" | Copy-Item -Destination $subir
     }
     foreach ($doc in "APP_STORE.md", "PRIVACIDAD.md", "README.md") {
         $p = Join-Path $proyecto $doc
@@ -73,9 +70,9 @@ Hay DOS copias idénticas de esta carpeta:
 
 ## Qué hay aquí
 - **Base/**: el código fuente actual (el mismo que está en GitHub: drlamgt-alt/ResiPDF).
-- **Versiones/**: cada versión con fecha: ``.ipa`` (instalar), ``_SwiftPlaygrounds.zip`` (abrir en Swift Playgrounds del iPad) y ``_novedades.txt``.
+- **Versiones/**: cada versión con fecha: ``BISTURI_V.AA.MM.DD.N.ipa`` (instalar; AA.MM.DD = fecha, N = número de entrega del día), ``_SwiftPlaygrounds.zip`` (abrir en Swift Playgrounds del iPad) y ``_novedades.txt``.
 - **Subir/**: lo último, listo para subir a Drive o a la App Store (``.ipa``, ``.zip``, textos de la tienda y política de privacidad).
-- **Copias/**: una foto del código de cada versión (``fecha_hora_vVERSIÓN_descripción``), para volver atrás si algo falla.
+- **Copias/**: una foto del código de cada versión (``fecha_hora_V.AA.MM.DD.N_descripción``), para volver atrás si algo falla.
 
 ## Última actualización
 - Versión: $version
