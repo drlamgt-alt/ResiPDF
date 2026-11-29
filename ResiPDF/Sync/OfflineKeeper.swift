@@ -11,15 +11,15 @@ enum OfflineKeeper {
     static func keepEverythingDownloaded() {
         if let last = lastRun, Date().timeIntervalSince(last) < 120 { return }
         lastRun = Date()
-        let notebooks = SyncFolder.shared.notebooksRoot
+        let notebookRoots = [SyncFolder.shared.notebooksRoot] + StudyGroups.shared.allNotebookRoots
         let books = BookShelf.shared.books.prefix(15).compactMap { BookShelf.shared.resolve($0) }
         queue.async {
             let fm = FileManager.default
-            if let walker = fm.enumerator(at: notebooks, includingPropertiesForKeys: nil) {
+            for notebooks in notebookRoots { if let walker = fm.enumerator(at: notebooks, includingPropertiesForKeys: nil) {
                 for case let url as URL in walker where !CoordinatedFile.isLocal(url) {
                     try? fm.startDownloadingUbiquitousItem(at: url)
                 }
-            }
+            } }
             for url in books {
                 let access = url.startAccessingSecurityScopedResource()
                 if !CoordinatedFile.isLocal(url) { try? fm.startDownloadingUbiquitousItem(at: url) }

@@ -27,7 +27,7 @@ targets:
       path: Config/Info.plist
       properties:
         CFBundleDevelopmentRegion: es
-        CFBundleDisplayName: ResiPDF
+        CFBundleDisplayName: "Bisturí"
         CFBundleExecutable: $(EXECUTABLE_NAME)
         CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
         CFBundleInfoDictionaryVersion: "6.0"

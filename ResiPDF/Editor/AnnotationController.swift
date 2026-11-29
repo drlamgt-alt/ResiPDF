@@ -556,7 +556,7 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
                                     forType: .circle, withProperties: nil)
             ann.color = color
             ann.border = Self.border(CGFloat(store.settings.penWidth))
-            ann.userName = "ResiPDF"
+            ann.userName = Author.current
             add(ann, to: page, actionName: "Círculo")
             editor.finishOneShot(store: store)
         case .mask:
@@ -566,7 +566,7 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
             ann.interiorColor = MaskStyle.fill
             ann.border = Self.border(0.5)
             ann.setValue(MaskStyle.prefix + UUID().uuidString, forAnnotationKey: .name)
-            ann.userName = "ResiPDF"
+            ann.userName = Author.current
             add(ann, to: page, actionName: "Tapa")
         case .stamp(let color, let text):
             addStamp(text, at: end, page: page, view: view, color: color)
@@ -663,7 +663,7 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
         defer { offerTags(group: group, page: page, at: point) }
         for (i, ann) in tempMarks.enumerated() {
             ann.setValue("\(group)#\(i)", forAnnotationKey: .name)
-            ann.userName = "ResiPDF"
+            ann.userName = Author.current
         }
         tempMarks.first?.contents = tempText
             .replacingOccurrences(of: "\n", with: " ")
@@ -746,7 +746,7 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
         ann.border = Self.border(width)
         ann.color = color
         ann.add(Self.polyline(local))
-        ann.userName = "ResiPDF"
+        ann.userName = Author.current
         return ann
     }
 
@@ -816,7 +816,7 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
             border.dashPattern = [width * 3, width * 2]
         }
         ann.border = border
-        ann.userName = "ResiPDF"
+        ann.userName = Author.current
         return ann
     }
 
@@ -841,7 +841,7 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
         ann.alignment = .center
         ann.border = border(0.8)
         ann.setValue(stampPrefix + UUID().uuidString, forAnnotationKey: .name)
-        ann.userName = "ResiPDF"
+        ann.userName = Author.current
         return ann
     }
 
@@ -917,7 +917,7 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
                 b.setValue(name, forAnnotationKey: PDFAnnotationKey.name)
             }
             b.contents = a.contents
-            b.userName = "ResiPDF"
+            b.userName = Author.current
             AnnotationTags.setTags(AnnotationTags.tags(of: a), on: b)
             return b
         }
@@ -990,7 +990,7 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
         ann.fontColor = .black
         ann.color = color.withAlphaComponent(0.25)
         ann.alignment = .left
-        ann.userName = "ResiPDF"
+        ann.userName = Author.current
         ann.border = Self.border(0.8)
         add(ann, to: page, actionName: "Comentario")
         editor.finishOneShot(store: store)

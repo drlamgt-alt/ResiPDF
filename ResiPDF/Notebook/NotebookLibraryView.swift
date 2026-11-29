@@ -370,10 +370,11 @@ struct NotebookLibraryView: View {
     private func reload(checkSync: Bool) async {
         if checkSync { sync.checkNow() }
         loading = true
-        let root = sync.notebooksRoot
+        let roots = [sync.notebooksRoot] + StudyGroups.shared.allNotebookRoots
         let found: [NotebookSummary] = await withCheckedContinuation { cont in
             DispatchQueue.global(qos: .userInitiated).async {
-                cont.resume(returning: NotebookLibrary.scan(root))
+                cont.resume(returning: roots.flatMap(NotebookLibrary.scan)
+                    .sorted { $0.notebook.modified > $1.notebook.modified })
             }
         }
         items = found

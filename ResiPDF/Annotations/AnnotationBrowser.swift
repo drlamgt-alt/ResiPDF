@@ -16,6 +16,8 @@ struct AnnotationItem: Identifiable {
     var bounds: CGRect = .zero
     /// Frase completa donde está la marca (para las tarjetas de repaso).
     var context: String = ""
+    /// Quién hizo la marca (en grupos de estudio).
+    var author: String = ""
 }
 
 /// Lista de marcas del PDF con filtros por color y por etiqueta, y exportación.
@@ -193,7 +195,8 @@ struct AnnotationBrowser: View {
                                           kind: kind, text: text, color: a.color,
                                           tags: AnnotationTags.tags(of: a),
                                           bounds: a.bounds,
-                                          context: sentence(containing: text, on: page)))
+                                          context: sentence(containing: text, on: page),
+                                          author: a.userName ?? ""))
             }
         }
         return out

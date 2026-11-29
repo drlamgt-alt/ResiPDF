@@ -47,7 +47,7 @@ struct ResiPDFAppWithHome: App {
                 .environmentObject(store)
         }
 
-        DocumentGroupLaunchScene("ResiPDF") {
+        DocumentGroupLaunchScene(Brand.dotted) {
             OpenNotebooksButton()
         } background: {
             LinearGradient(colors: [Color(red: 0.16, green: 0.30, blue: 0.62), Color(red: 0.42, green: 0.27, blue: 0.70)],
@@ -114,6 +114,7 @@ struct ResiPhoneApp: App {
 struct PhoneHome: View {
     @EnvironmentObject private var store: SettingsStore
     @State private var showSettings = false
+    @State private var showWelcome = !UserDefaults.standard.bool(forKey: OnboardingView.seenKey)
 
     var body: some View {
         NavigationStack {
@@ -129,6 +130,9 @@ struct PhoneHome: View {
         }
         .sheet(isPresented: $showSettings) {
             SettingsView().environmentObject(store)
+        }
+        .sheet(isPresented: $showWelcome) {
+            OnboardingView().environmentObject(store)
         }
     }
 }

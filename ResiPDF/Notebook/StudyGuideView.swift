@@ -25,13 +25,23 @@ struct StudyGuideView: View {
     @State private var collapsed: Set<String> = []
     @State private var studyMode: StudySession.Mode?
     @State private var showMethod = false
+    @State private var showBank = false
+    /// 0 = de todos, 1 = solo mías, 2 = de mis compañeros.
+    @State private var authorFilter = 0
+
+    private var hasOthers: Bool { store.studyMarks.contains { !Author.isMine($0.author) } }
 
     private var marks: [StudyMark] {
         let reviewed = store.reviewed
         return store.studyMarks.filter { m in
+            switch authorFilter {
+            case 1: if !Author.isMine(m.author) { return false }
+            case 2: if Author.isMine(m.author) { return false }
+            default: break
+            }
             switch filter {
             case .all: return true
-            case .questions: return m.action == .question
+            case .questions: return m.action == .question || m.tags.contains { ReviewAction.fromTag($0) == .question }
             case .pending: return !reviewed.contains(m.id)
             }
         }
@@ -58,6 +68,11 @@ struct StudyGuideView: View {
                         Label("Cómo estudian los mejores (y cómo hacerlo aquí)", systemImage: "graduationcap")
                             .font(.subheadline.weight(.semibold))
                     }
+                    Button { showBank = true } label: {
+                        Label("Banco de preguntas \(store.isShared ? "del grupo" : "")  ·  \(store.bank.count)",
+                              systemImage: "tray.full")
+                            .font(.subheadline.weight(.semibold))
+                    }
                 }
                 if total > 0 {
                     studyButtons
@@ -66,6 +81,14 @@ struct StudyGuideView: View {
                         ForEach(Filter.allCases) { Text($0.label).tag($0) }
                     }
                     .pickerStyle(.segmented)
+                    if hasOthers {
+                        Picker("Autor", selection: $authorFilter) {
+                            Text("De todos").tag(0)
+                            Text("Solo mías").tag(1)
+                            Text("De mis compañeros").tag(2)
+                        }
+                        .pickerStyle(.segmented)
+                    }
                 }
                 if sections.isEmpty {
                     emptyState(total: total)
@@ -84,6 +107,7 @@ struct StudyGuideView: View {
             FlashcardsView(mode: mode, stores: [store])
         }
         .sheet(isPresented: $showMethod) { StudyMethodView() }
+        .sheet(isPresented: $showBank) { QuestionBankView(store: store) }
     }
 
     /// Repasar con tarjetas (lo que toca hoy) o hacer un examen de práctica.
@@ -228,6 +252,11 @@ struct StudyGuideView: View {
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
                         .background(Capsule().fill(Color(mark.color).opacity(0.22)))
+                    if !Author.isMine(mark.author) {
+                        Label(mark.author, systemImage: "person.fill")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Theme.accent)
+                    }
                     ForEach(mark.tags, id: \.self) { tag in
                         Text(tag)
                             .font(.caption2.weight(.semibold))

@@ -177,6 +177,8 @@ struct StudyMark: Codable, Hashable, Identifiable {
     var context: String = ""
     /// Altura en la página (coordenadas PDF, mayor = más arriba). Ordena las marcas como en el libro.
     var y: Double = 0
+    /// Quién la hizo (grupos de estudio). Vacío = tú.
+    var author: String = ""
 
     var color: UIColor { UIColor(hex: hex) }
     var displayText: String { text.isEmpty ? "(\(kind.lowercased()))" : text }
@@ -184,7 +186,7 @@ struct StudyMark: Codable, Hashable, Identifiable {
 
 extension StudyMark {
     enum CodingKeys: String, CodingKey {
-        case id, pageIndex, action, group, kind, text, hex, tags, topic, context, y
+        case id, pageIndex, action, group, kind, text, hex, tags, topic, context, y, author
     }
 
     /// Tolerante: las marcas guardadas por versiones anteriores siguen leyéndose.
@@ -201,6 +203,7 @@ extension StudyMark {
         topic = try c.decodeIfPresent(String.self, forKey: .topic) ?? ""
         context = try c.decodeIfPresent(String.self, forKey: .context) ?? ""
         y = try c.decodeIfPresent(Double.self, forKey: .y) ?? 0
+        author = (try? c.decodeIfPresent(String.self, forKey: .author)) ?? ""
     }
 }
 
@@ -237,6 +240,8 @@ struct Notebook: Codable {
     var deletedPages: [String: [String: Int]] = [:]
     /// Figuras borradas (id).
     var deletedFigures: Set<String> = []
+    /// Banco de preguntas del grupo (cada uno añade y vota las más probables de examen).
+    var bank: [BankQuestion] = []
 
     /// Tamaño lógico de cada hoja (proporción A4). Es igual en iPad mini y Pro,
     /// así los trazos se ven idénticos en todos los dispositivos.
@@ -253,7 +258,7 @@ struct Notebook: Codable {
 
     enum CodingKeys: String, CodingKey {
         case bookTitle, pages, figures, marks, reviewed, cards, studyLog, subject, coverHex, created, modified,
-             deletedPages, deletedFigures
+             deletedPages, deletedFigures, bank
     }
 
     /// Tolerante: los cuadernos guardados con versiones anteriores siguen abriéndose.
@@ -272,6 +277,7 @@ struct Notebook: Codable {
         modified = try c.decodeIfPresent(Date.self, forKey: .modified) ?? Date()
         deletedPages = (try? c.decodeIfPresent([String: [String: Int]].self, forKey: .deletedPages)) ?? [:]
         deletedFigures = (try? c.decodeIfPresent(Set<String>.self, forKey: .deletedFigures)) ?? []
+        bank = (try? c.decodeIfPresent([BankQuestion].self, forKey: .bank)) ?? []
     }
 
     /// Marcas que van a la guía de estudio (sin sellos ni comentarios sueltos).
@@ -335,5 +341,52 @@ enum AnnexKind: String, CaseIterable, Identifiable {
         case .doubts: return .doubt
         case .ideas: return .summary
         }
+    }
+}
+
+/// Pregunta del banco del grupo.
+struct BankQuestion: Codable, Identifiable, Hashable {
+    var id = UUID().uuidString
+    var question: String
+    var answer: String = ""
+    var pageIndex: Int?
+    var author: String
+    var created = Date()
+    /// Última edición del texto (gana la más reciente al unir).
+    var edited = Date()
+    /// Quiénes votaron «esta sí viene en el examen».
+    var votes: Set<String> = []
+    /// Borrada (se guarda para que no reaparezca al unir con otro dispositivo).
+    var deleted = false
+    /// Marca del libro de la que salió (para ubicarla).
+    var markID: String?
+    var markText: String?
+    var markY: Double?
+
+    init(question: String, answer: String = "", pageIndex: Int? = nil, author: String) {
+        self.question = question
+        self.answer = answer
+        self.pageIndex = pageIndex
+        self.author = author
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, question, answer, pageIndex, author, created, edited, votes, deleted, markID, markText, markY
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        question = (try? c.decode(String.self, forKey: .question)) ?? ""
+        answer = (try? c.decode(String.self, forKey: .answer)) ?? ""
+        pageIndex = try? c.decodeIfPresent(Int.self, forKey: .pageIndex)
+        author = (try? c.decode(String.self, forKey: .author)) ?? ""
+        created = (try? c.decode(Date.self, forKey: .created)) ?? Date()
+        edited = (try? c.decode(Date.self, forKey: .edited)) ?? created
+        votes = (try? c.decode(Set<String>.self, forKey: .votes)) ?? []
+        deleted = (try? c.decode(Bool.self, forKey: .deleted)) ?? false
+        markID = try? c.decodeIfPresent(String.self, forKey: .markID)
+        markText = try? c.decodeIfPresent(String.self, forKey: .markText)
+        markY = try? c.decodeIfPresent(Double.self, forKey: .markY)
     }
 }

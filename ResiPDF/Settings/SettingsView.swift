@@ -29,6 +29,7 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 syncSection
+                StudyGroupsSection()
                 appearanceSection
                 patternSection
                 presetsSection

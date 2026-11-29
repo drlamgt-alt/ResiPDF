@@ -33,8 +33,12 @@ final class NotebookStore: ObservableObject {
     private var bag: Set<AnyCancellable> = []
     private let io = DispatchQueue(label: "ResiPDF.cuaderno.io", qos: .userInitiated)
 
-    init(bookName: String) {
+    /// Carpeta «Cuadernos» del grupo, si el PDF está en una carpeta compartida de un grupo.
+    private let groupRoot: URL?
+
+    init(bookName: String, pdfURL: URL? = nil) {
         self.bookName = bookName
+        groupRoot = StudyGroups.shared.group(containing: pdfURL).flatMap { StudyGroups.shared.notebooksRoot(of: $0) }
         load()
         let sync = SyncFolder.shared
         sync.willChangeRoot.sink { [weak self] in self?.saveNow() }.store(in: &bag)
@@ -51,9 +55,16 @@ final class NotebookStore: ObservableObject {
     }
 
     /// Se calcula cada vez: si eliges otra carpeta de sincronización, el cuaderno la sigue.
+    /// Si el libro es de un grupo (o su cuaderno ya está en una carpeta de grupo), se usa la del grupo.
     var folder: URL {
-        SyncFolder.shared.notebooksRoot.appendingPathComponent(Self.safeName(bookName), isDirectory: true)
+        let name = Self.safeName(bookName)
+        if let groupRoot { return groupRoot.appendingPathComponent(name, isDirectory: true) }
+        if let shared = StudyGroups.shared.existingNotebookFolder(named: name) { return shared }
+        return SyncFolder.shared.notebooksRoot.appendingPathComponent(name, isDirectory: true)
     }
+
+    /// true si este cuaderno se comparte con un grupo.
+    var isShared: Bool { groupRoot != nil || StudyGroups.shared.existingNotebookFolder(named: Self.safeName(bookName)) != nil }
     private var fileURL: URL { folder.appendingPathComponent("cuaderno.json") }
     private var figuresFolder: URL { folder.appendingPathComponent("figuras", isDirectory: true) }
 
@@ -370,6 +381,57 @@ final class NotebookStore: ObservableObject {
     func toggleReviewed(_ id: String) {
         mutate { nb in
             if nb.reviewed.contains(id) { nb.reviewed.remove(id) } else { nb.reviewed.insert(id) }
+        }
+    }
+
+    // MARK: - Banco de preguntas del grupo
+
+    /// Preguntas vigentes, las más votadas primero.
+    var bank: [BankQuestion] {
+        (notebook?.bank ?? []).filter { !$0.deleted }
+            .sorted { ($0.votes.count, $0.created) > ($1.votes.count, $1.created) }
+    }
+
+    func addToBank(_ q: BankQuestion) {
+        let text = q.question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        mutate { nb in
+            if let id = q.markID, nb.bank.contains(where: { $0.markID == id && !$0.deleted }) { return }
+            var item = q
+            item.question = text
+            item.votes = [Author.current]
+            nb.bank.append(item)
+        }
+    }
+
+    /// Tu voto: «esta sí viene en el examen».
+    func vote(_ id: String) {
+        mutate { nb in
+            guard let i = nb.bank.firstIndex(where: { $0.id == id }) else { return }
+            nb.bank[i].votes.insert(Author.current)
+        }
+    }
+
+    func updateBank(_ id: String, question: String, answer: String) {
+        mutate { nb in
+            guard let i = nb.bank.firstIndex(where: { $0.id == id }) else { return }
+            nb.bank[i].question = question
+            nb.bank[i].answer = answer
+            nb.bank[i].edited = Date()
+        }
+    }
+
+    /// Suma preguntas de un paquete o de otro dispositivo.
+    func importBank(_ questions: [BankQuestion]) {
+        guard !questions.isEmpty else { return }
+        mutate { nb in nb.bank = NotebookMerge.mergeBank(nb.bank, questions) }
+    }
+
+    func deleteFromBank(_ id: String) {
+        mutate { nb in
+            guard let i = nb.bank.firstIndex(where: { $0.id == id }) else { return }
+            nb.bank[i].deleted = true
+            nb.bank[i].edited = Date()
         }
     }
 

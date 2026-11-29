@@ -36,7 +36,8 @@ enum StudyGuide {
                 tags: item.tags,
                 topic: topic(for: item.pageIndex, y: item.bounds.maxY, in: outline),
                 context: item.context,
-                y: Double(item.bounds.maxY)
+                y: Double(item.bounds.maxY),
+                author: item.author
             )
         }
     }

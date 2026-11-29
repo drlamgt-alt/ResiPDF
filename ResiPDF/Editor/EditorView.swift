@@ -1,5 +1,6 @@
 import SwiftUI
 import PDFKit
+import UniformTypeIdentifiers
 
 struct EditorView: View {
     @ObservedObject var document: PDFFileDocument
@@ -28,6 +29,9 @@ struct EditorView: View {
     // Panel de etiquetas
     @State private var tagBarSize: CGSize = .zero
     @State private var tagTouches = 0
+    // Paquete de estudio (.resipdf)
+    @State private var packageFile: ExportFiles?
+    @State private var importingPackage = false
 
     // Cuaderno del libro
     @StateObject private var notebook: NotebookStore
@@ -41,7 +45,7 @@ struct EditorView: View {
 
     init(document: PDFFileDocument, bookName: String, fileURL: URL? = nil) {
         _document = ObservedObject(wrappedValue: document)
-        _notebook = StateObject(wrappedValue: NotebookStore(bookName: bookName))
+        _notebook = StateObject(wrappedValue: NotebookStore(bookName: bookName, pdfURL: fileURL))
         self.bookName = bookName
         self.fileURL = fileURL
     }
@@ -180,6 +184,12 @@ struct EditorView: View {
         .onChange(of: editor.revealRequest) { _, request in
             guard let request, let view = editor.pdfView else { return }
             MarkLocator.reveal(request, in: view)
+        }
+        .sheet(item: $packageFile) { files in
+            ShareSheet(items: files.urls)
+        }
+        .fileImporter(isPresented: $importingPackage, allowedContentTypes: [.item]) { result in
+            if case .success(let url) = result { importPackage(url) }
         }
         .sheet(isPresented: $showOCR) {
             OCRSheet(pdf: document.pdf, bookName: bookName) { url in
@@ -371,6 +381,38 @@ struct EditorView: View {
         }
     }
 
+    // MARK: - Paquete de estudio
+
+    private func exportPackage() {
+        do {
+            let url = try StudyPackageIO.export(pdf: document.pdf, bookName: bookName, bank: notebook.bank)
+            packageFile = ExportFiles(urls: [url])
+        } catch {
+            editor.showToast("No se pudo crear el paquete")
+        }
+    }
+
+    private func importPackage(_ url: URL) {
+        do {
+            let package = try StudyPackageIO.read(url)
+            let added = StudyPackageIO.apply(package, to: document.pdf)
+            if notebook.exists { notebook.importBank(package.bank) }
+            if added > 0 {
+                undoManager?.registerUndo(withTarget: document) { _ in }
+                undoManager?.setActionName("Sumar paquete")
+                editor.annotationsVersion += 1
+            }
+            var message = "Se sumaron \(added) marcas de \(package.author)"
+            if !package.bank.isEmpty { message += " y \(package.bank.count) preguntas" }
+            if package.pageCount != document.pdf.pageCount {
+                message += ". Ojo: su PDF tiene \(package.pageCount) págs. y el tuyo \(document.pdf.pageCount)"
+            }
+            editor.showToast(message)
+        } catch {
+            editor.showToast(error.localizedDescription)
+        }
+    }
+
     private func openOCRCopy(_ url: URL) {
         notebook.saveNow()
         switch BookOpener.open(url) {
@@ -451,6 +493,14 @@ struct EditorView: View {
                 }
                 Button { showOCR = true } label: {
                     Label("Reconocer texto (OCR) en una copia…", systemImage: "text.viewfinder")
+                }
+                Section("Estudiar en grupo") {
+                    Button { exportPackage() } label: {
+                        Label("Compartir mis marcas (paquete)", systemImage: "square.and.arrow.up.on.square")
+                    }
+                    Button { importingPackage = true } label: {
+                        Label("Sumar el paquete de un compañero…", systemImage: "square.and.arrow.down.on.square")
+                    }
                 }
                 Button { showLibrary = true } label: {
                     Label("Mis cuadernos", systemImage: "books.vertical")

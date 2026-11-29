@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Bienvenida de 3 pantallas (solo la primera vez): colores, Pencil y estudio.
+/// Bienvenida de 4 pantallas (solo la primera vez): qué significa B.I.S.T.U.R.Í., colores, Pencil y estudio.
 struct OnboardingView: View {
-    static let seenKey = "ResiPDF.bienvenidaVista"
+    static let seenKey = "ResiPDF.bienvenidaVista.v2"
 
     @EnvironmentObject private var store: SettingsStore
     @Environment(\.dismiss) private var dismiss
@@ -11,17 +11,18 @@ struct OnboardingView: View {
     var body: some View {
         VStack(spacing: 0) {
             TabView(selection: $page) {
-                colors.tag(0)
-                pencil.tag(1)
-                study.tag(2)
+                BrandIntroPage().tag(0)
+                colors.tag(1)
+                pencil.tag(2)
+                study.tag(3)
             }
             .tabViewStyle(.page(indexDisplayMode: .always))
             .indexViewStyle(.page(backgroundDisplayMode: .always))
 
             Button {
-                if page < 2 { withAnimation { page += 1 } } else { finish() }
+                if page < 3 { withAnimation { page += 1 } } else { finish() }
             } label: {
-                Text(page < 2 ? "Siguiente" : "Empezar a estudiar")
+                Text(page == 0 ? "Conocer \(Brand.name)" : page < 3 ? "Siguiente" : "Empezar a estudiar")
                     .font(.headline)
                     .frame(maxWidth: 420)
                     .padding(.vertical, 6)
@@ -34,7 +35,7 @@ struct OnboardingView: View {
         }
         .background(Color(.systemGroupedBackground))
         .overlay(alignment: .topTrailing) {
-            if page < 2 {
+            if page < 3 {
                 Button("Saltar") { finish() }
                     .padding(20)
             }

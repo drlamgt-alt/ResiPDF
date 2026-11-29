@@ -85,12 +85,34 @@ enum NotebookMerge {
             return a.reps + a.lapses >= b.reps + b.lapses ? a : b
         }
         out.studyLog = local.studyLog.merging(remote.studyLog) { Swift.max($0, $1) }
+        out.bank = mergeBank(local.bank, remote.bank)
         // Las marcas del libro: las más completas (las del dispositivo que tiene el PDF al día).
         if newer.marks.isEmpty { out.marks = local.marks.isEmpty ? remote.marks : local.marks }
 
         out.created = Swift.min(local.created, remote.created)
         out.modified = Swift.max(local.modified, remote.modified)
         return out
+    }
+
+    /// Banco de preguntas: unión por id; el texto más reciente gana; los votos se suman; borrada si alguien la borró.
+    static func mergeBank(_ a: [BankQuestion], _ b: [BankQuestion]) -> [BankQuestion] {
+        var byID: [String: BankQuestion] = [:]
+        var order: [String] = []
+        for q in a + b {
+            if var old = byID[q.id] {
+                let newer = q.edited > old.edited ? q : old
+                old.question = newer.question
+                old.answer = newer.answer
+                old.edited = newer.edited
+                old.votes.formUnion(q.votes)
+                old.deleted = old.deleted || q.deleted
+                byID[q.id] = old
+            } else {
+                byID[q.id] = q
+                order.append(q.id)
+            }
+        }
+        return order.compactMap { byID[$0] }
     }
 
     static func mergePage(_ l: NotebookPage, _ r: NotebookPage) -> NotebookPage {
