@@ -8,7 +8,7 @@
 #
 # Cuando GitHub terminó de compilar:
 #   powershell -ExecutionPolicy Bypass -File scripts\version.ps1 -Publicar -Descripcion "lo-que-cambio"
-#   → baja la .ipa y el .zip de Playgrounds con ese nombre a Versiones\ y actualiza las DOS
+#   → baja «Bisturi PDF V….ipa» y «Bisturi PDF V… Swift Playgrounds.zip» a Versiones\ y actualiza las DOS
 #     carpetas (Descargas\BISTURI y Documentos\Claude\BISTURI) con scripts\copias.ps1.
 
 param([switch]$Nueva, [switch]$Publicar, [string]$Descripcion = "version")
@@ -24,7 +24,7 @@ if ($Nueva) {
     $prefijo = "V." + $hoy.ToString("yy.MM.dd")
     $n = 0
     Get-ChildItem $versiones -File -ErrorAction SilentlyContinue | ForEach-Object {
-        if ($_.Name -match ("^BISTURI_" + [regex]::Escape($prefijo) + "\.(\d+)[_.]")) { $n = [Math]::Max($n, [int]$Matches[1]) }
+        if ($_.Name -match ("^Bisturi PDF " + [regex]::Escape($prefijo) + "\.(\d+)[ .]")) { $n = [Math]::Max($n, [int]$Matches[1]) }
     }
     $version = "$prefijo.$($n + 1)"
     [IO.File]::WriteAllText($archivoVersion, $version, $utf8)
@@ -45,9 +45,9 @@ if ($Publicar) {
     $rel = Invoke-RestMethod "https://api.github.com/repos/drlamgt-alt/ResiPDF/releases/tags/latest"
     foreach ($a in $rel.assets) {
         if ($a.name -like "*.ipa") {
-            Invoke-WebRequest $a.browser_download_url -OutFile (Join-Path $versiones "BISTURI_$version.ipa")
+            Invoke-WebRequest $a.browser_download_url -OutFile (Join-Path $versiones "Bisturi PDF $version.ipa")
         } elseif ($a.name -like "*swiftpm.zip") {
-            Invoke-WebRequest $a.browser_download_url -OutFile (Join-Path $versiones "BISTURI_${version}_SwiftPlaygrounds.zip")
+            Invoke-WebRequest $a.browser_download_url -OutFile (Join-Path $versiones "Bisturi PDF $version Swift Playgrounds.zip")
         }
     }
     & (Join-Path $PSScriptRoot "copias.ps1") -Descripcion $Descripcion

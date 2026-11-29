@@ -5,7 +5,7 @@
 # Dentro de cada una:
 #   Base\       el código fuente actual (lo que está en GitHub), sin la carpeta .git
 #   Versiones\  cada versión: .ipa, Swift Playgrounds .zip y novedades .txt
-#   Subir\      lo último listo para subir: .ipa, .zip de Playgrounds, textos de la App Store
+#   Subir Bisturi PDF\  lo último listo para subir y probar: .ipa, .zip de Playgrounds, textos de la App Store
 #   Copias\     una foto del código por versión: <fecha>_<hora>_v<versión>_<descripción>
 #   LEEME.md    qué es cada cosa
 #
@@ -33,7 +33,7 @@ $excluir = @(".git", "Versiones", "capturas", "ResiPDF.swiftpm", "build", "Deriv
 foreach ($dest in $destinos) {
     Write-Host "→ $dest"
     New-Item -ItemType Directory -Force -Path $dest | Out-Null
-    foreach ($sub in "Base", "Versiones", "Subir", "Copias") {
+    foreach ($sub in "Base", "Versiones", "Subir Bisturi PDF", "Copias") {
         New-Item -ItemType Directory -Force -Path (Join-Path $dest $sub) | Out-Null
     }
 
@@ -48,10 +48,11 @@ foreach ($dest in $destinos) {
     robocopy $proyecto $copia /E /XD $excluir /NFL /NDL /NJH /NJS /NP | Out-Null
 
     # Subir: solo lo último.
-    $subir = Join-Path $dest "Subir"
+    $subir = Join-Path $dest "Subir Bisturi PDF"
+    $viejo = Join-Path $dest "Subir"
+    if (Test-Path $viejo) { Remove-Item $viejo -Recurse -Force }
     Get-ChildItem $subir -File | Remove-Item -Force
-    Get-ChildItem (Join-Path $proyecto "Versiones") -Filter "BISTURI_$version*" | Copy-Item -Destination $subir
-    }
+    Get-ChildItem (Join-Path $proyecto "Versiones") | Where-Object { $_.Name -match ("^Bisturi PDF " + [regex]::Escape($version) + "[ .]") } | Copy-Item -Destination $subir
     foreach ($doc in "APP_STORE.md", "PRIVACIDAD.md", "README.md") {
         $p = Join-Path $proyecto $doc
         if (Test-Path $p) { Copy-Item $p $subir }
@@ -70,9 +71,13 @@ Hay DOS copias idénticas de esta carpeta:
 
 ## Qué hay aquí
 - **Base/**: el código fuente actual (el mismo que está en GitHub: drlamgt-alt/ResiPDF).
-- **Versiones/**: cada versión con fecha: ``BISTURI_V.AA.MM.DD.N.ipa`` (instalar; AA.MM.DD = fecha, N = número de entrega del día), ``_SwiftPlaygrounds.zip`` (abrir en Swift Playgrounds del iPad) y ``_novedades.txt``.
-- **Subir/**: lo último, listo para subir a Drive o a la App Store (``.ipa``, ``.zip``, textos de la tienda y política de privacidad).
+- **Versiones/**: cada versión con fecha: ``Bisturi PDF V.AA.MM.DD.N.ipa`` (instalar; AA.MM.DD = fecha, N = número de entrega del día), ``… Swift Playgrounds.zip`` (abrir en Swift Playgrounds del iPad) y ``… novedades.txt``.
+- **Subir Bisturi PDF/**: SOLO lo último (la versión para probar), listo para subir a Drive o a la App Store (``.ipa``, ``.zip``, textos de la tienda y política de privacidad).
 - **Copias/**: una foto del código de cada versión (``fecha_hora_V.AA.MM.DD.N_descripción``), para volver atrás si algo falla.
+
+## Versión para probar: **$version**
+Está en la carpeta «Subir Bisturi PDF». La siguiente que te entregue será la que sigue en número
+(el mismo día: último número + 1; otro día: V.AA.MM.DD.1 con la fecha nueva).
 
 ## Última actualización
 - Versión: $version
