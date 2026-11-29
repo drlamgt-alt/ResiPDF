@@ -196,6 +196,7 @@ struct StudyPlanSettings: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(StudyPlan.examNameKey) private var examName = ""
     @AppStorage(StudyPlan.examDateKey) private var examTime: Double = 0
+    @AppStorage(StudyCards.fsrsKey) private var fsrs = true
     @AppStorage(StudyPlan.goalKey) private var goal = 0
     @State private var date = Date().addingTimeInterval(60 * 86_400)
     @State private var hasDate = false
@@ -216,6 +217,13 @@ struct StudyPlanSettings: View {
                     Text("Con la fecha, la app reparte las tarjetas que te faltan entre los días que quedan.")
                 }
                 RemindersSection()
+                Section {
+                    Toggle("Algoritmo FSRS (recomendado)", isOn: $fsrs)
+                } header: {
+                    Text("Repaso espaciado")
+                } footer: {
+                    Text("FSRS es el algoritmo moderno de Anki: la misma memoria con 20–30 % menos repasos. Si lo apagas se usa SM-2, el clásico. Si te atrasas mucho, las tarjetas nuevas se pausan solas hasta ponerte al día.")
+                }
                 Section {
                     Stepper(value: Binding(get: { StudyPlan.weeklyGoal }, set: { goal = $0 }), in: 20...2000, step: 10) {
                         Text("Meta semanal: \(StudyPlan.weeklyGoal) tarjetas")

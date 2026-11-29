@@ -168,6 +168,10 @@ enum Sources {
                detail: "Videos y técnicas quirúrgicas") {
             URL(string: "https://www.youtube.com/results?search_query=\(q($0))")
         },
+        Source(id: "websurg", name: "WebSurg (IRCAD)", symbol: "video.badge.checkmark",
+               detail: "Videos de cirugía revisados por expertos") {
+            URL(string: "https://www.google.com/search?q=\(q($0))+site%3Awebsurg.com")
+        },
     ]
 }
 

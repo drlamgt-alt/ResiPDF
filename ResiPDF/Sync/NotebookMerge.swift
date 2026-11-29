@@ -95,6 +95,10 @@ enum NotebookMerge {
             if var old = bin[t.id] { old.restored = old.restored || t.restored; bin[t.id] = old } else { bin[t.id] = t }
         }
         out.trash = Array(bin.values).sorted { $0.deleted < $1.deleted }
+        var occ: [String: OcclusionImage] = [:]
+        for o in (newer.modified == local.modified ? remote : local).occlusions + newer.occlusions { occ[o.id] = o }
+        out.occlusions = Array(occ.values).sorted { $0.pageIndex < $1.pageIndex }
+        out.markVideos = (newer.modified == local.modified ? remote : local).markVideos.merging(newer.markVideos) { _, n in n }
         out.notebookLMURL = newer.notebookLMURL ?? local.notebookLMURL ?? remote.notebookLMURL
         // Las marcas del libro: las más completas (las del dispositivo que tiene el PDF al día).
         // En carpetas de estudio: las marcas de cada PDF vienen del dispositivo que lo abrió último;

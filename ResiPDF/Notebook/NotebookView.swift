@@ -71,8 +71,12 @@ struct NotebookView: View {
             }
             let items = AnnotationBrowser.collect(pdf: pdf, store: settings)
             store.updateMarks(StudyGuide.build(items: items, pdf: pdf), source: source)
+            OcclusionMaker.update(store: store, pdf: pdf, source: source)
         }
-        .onDisappear { store.saveNow() }
+        .onDisappear {
+            store.saveNow()
+            HandwritingIndex.update(book: store.bookName, pages: store.pages)
+        }
         .alert("Nombre de la hoja", isPresented: Binding(
             get: { renamingID != nil },
             set: { if !$0 { renamingID = nil } }

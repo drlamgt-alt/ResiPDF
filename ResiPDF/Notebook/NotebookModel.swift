@@ -219,6 +219,9 @@ struct CardState: Codable, Hashable {
     var lapses: Int = 0
     var due: Date = .distantPast
     var last: Date?
+    /// FSRS: estabilidad (días hasta bajar al 90 % de recuerdo) y dificultad (1–10).
+    var stability: Double?
+    var difficulty: Double?
 }
 
 /// Cuaderno de un libro.
@@ -251,6 +254,10 @@ struct Notebook: Codable {
     var lmNotes: [LMNote] = []
     /// Papelera: hojas borradas en los últimos 30 días (se pueden recuperar).
     var trash: [TrashedPage] = []
+    /// Figuras con tapas (tarjetas de imagen), una por página del libro.
+    var occlusions: [OcclusionImage] = []
+    /// Videos anclados a una marca (id de la marca → enlace).
+    var markVideos: [String: String] = [:]
 
     /// Tamaño lógico de cada hoja (proporción A4). Es igual en iPad mini y Pro,
     /// así los trazos se ven idénticos en todos los dispositivos.
@@ -267,7 +274,7 @@ struct Notebook: Codable {
 
     enum CodingKeys: String, CodingKey {
         case bookTitle, pages, figures, marks, reviewed, cards, studyLog, subject, coverHex, created, modified,
-             deletedPages, deletedFigures, bank, notebookLMURL, lmNotes, trash
+             deletedPages, deletedFigures, bank, notebookLMURL, lmNotes, trash, occlusions, markVideos
     }
 
     /// Tolerante: los cuadernos guardados con versiones anteriores siguen abriéndose.
@@ -290,6 +297,8 @@ struct Notebook: Codable {
         notebookLMURL = try? c.decodeIfPresent(String.self, forKey: .notebookLMURL)
         lmNotes = (try? c.decodeIfPresent([LMNote].self, forKey: .lmNotes)) ?? []
         trash = (try? c.decodeIfPresent([TrashedPage].self, forKey: .trash)) ?? []
+        occlusions = (try? c.decodeIfPresent([OcclusionImage].self, forKey: .occlusions)) ?? []
+        markVideos = (try? c.decodeIfPresent([String: String].self, forKey: .markVideos)) ?? [:]
     }
 
     /// Marcas que van a la guía de estudio (sin sellos ni comentarios sueltos).
@@ -449,4 +458,19 @@ struct TrashedPage: Codable, Identifiable, Equatable {
 
     static let days = 30
     var expired: Bool { deleted < Date().addingTimeInterval(-Double(Self.days) * 86_400) }
+}
+
+/// Imagen de una página con sus tapas (para tarjetas de imagen / oclusión).
+struct OcclusionImage: Codable, Identifiable, Hashable {
+    /// «occ-<página>-<fuente>».
+    var id: String
+    /// Imagen sin tapas, en la carpeta de figuras del cuaderno.
+    var file: String
+    var pageIndex: Int
+    /// Rectángulos de cada tapa: [x, y, ancho, alto], de 0 a 1, origen arriba a la izquierda.
+    var rects: [[Double]]
+    /// Nombre de cada tapa en el PDF (id de su tarjeta).
+    var maskIDs: [String]
+    var topic: String
+    var source: String = ""
 }

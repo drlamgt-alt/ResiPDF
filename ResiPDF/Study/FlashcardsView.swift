@@ -261,7 +261,10 @@ struct FlashcardsView: View {
                 .font(.title2.weight(.medium))
                 .fixedSize(horizontal: false, vertical: true)
 
-            if session.revealed {
+            if let file = item.card.imageFile {
+                OcclusionCardImage(image: item.store.image(named: file), rects: item.card.rects,
+                                   target: item.card.target, revealed: session.revealed)
+            } else if session.revealed {
                 Divider()
                 VStack(alignment: .leading, spacing: 10) {
                     Text("RESPUESTA")

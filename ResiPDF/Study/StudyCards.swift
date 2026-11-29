@@ -17,6 +17,10 @@ struct Flashcard: Identifiable, Hashable {
     let back: String
     /// Materia (anatomía, fisiología…), para repasar por materia.
     var subjectID: String = Subjects.general.id
+    /// Tarjeta de imagen (tapas): figura y rectángulos [x, y, ancho, alto] de 0 a 1; `target` es la tapa a adivinar.
+    var imageFile: String? = nil
+    var rects: [[Double]] = []
+    var target: Int? = nil
 }
 
 /// Tarjetas, repaso espaciado (tipo Anki / SM-2) y estadísticas de estudio.
@@ -51,6 +55,20 @@ enum StudyCards {
         return pairCards(marks, bookDefault: notebook.subject)
             + marks.compactMap { card(from: $0, bookDefault: notebook.subject) }
             + bankCards(notebook.bank)
+            + occlusionCards(notebook.occlusions)
+    }
+
+    /// Cada tapa sobre una figura es una tarjeta: se tapa esa y se ven las demás («ocultar una, adivinar una»).
+    static func occlusionCards(_ images: [OcclusionImage]) -> [Flashcard] {
+        images.flatMap { img in
+            img.maskIDs.indices.map { i in
+                Flashcard(id: "occ-" + img.maskIDs[i], action: .memorize, topic: img.topic,
+                          pageIndex: img.pageIndex, hex: "#B8A77A", tags: ["Imagen"],
+                          front: "¿Qué hay bajo la tapa marcada?",
+                          answer: "Mira la imagen destapada", back: "Mira la imagen destapada",
+                          imageFile: img.file, rects: img.rects, target: i)
+            }
+        }
     }
 
     /// Las preguntas del banco (y los errores) que tienen respuesta también son tarjetas.
@@ -160,7 +178,15 @@ enum StudyCards {
 
     // MARK: - Repaso espaciado
 
+    /// FSRS (por defecto) o SM-2 (el clásico de Anki), según Preferencias.
+    static let fsrsKey = "Bisturi.fsrs"
+    static var useFSRS: Bool { UserDefaults.standard.object(forKey: fsrsKey) as? Bool ?? true }
+
     static func schedule(_ old: CardState, _ grade: Grade, now: Date = Date()) -> CardState {
+        useFSRS ? FSRS.schedule(old, grade, now: now) : scheduleSM2(old, grade, now: now)
+    }
+
+    static func scheduleSM2(_ old: CardState, _ grade: Grade, now: Date = Date()) -> CardState {
         var s = old
         s.last = now
         let cal = Calendar.current

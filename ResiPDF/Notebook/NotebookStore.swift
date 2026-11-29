@@ -652,6 +652,36 @@ final class NotebookStore: ObservableObject {
 
     /// Devuelve la figura si ya está en el iPad. Si iCloud aún la está bajando, devuelve nil
     /// y redibuja el cuaderno cuando llegue.
+    // MARK: - Videos anclados a una marca
+
+    func video(for markID: String) -> String? {
+        let v = notebook?.markVideos[markID] ?? ""
+        return v.isEmpty ? nil : v
+    }
+
+    func setVideo(_ url: String, for markID: String) {
+        let clean = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        mutate { $0.markVideos[markID] = clean }
+    }
+
+    // MARK: - Tarjetas de imagen (tapas)
+
+    var occlusions: [OcclusionImage] { notebook?.occlusions ?? [] }
+
+    /// Pone las figuras con tapas de un PDF (reemplaza las de ese PDF). Guarda las imágenes nuevas.
+    func setOcclusions(_ list: [OcclusionImage], images: [String: UIImage], source: String) {
+        guard notebook != nil else { return }
+        for (file, image) in images {
+            guard let data = image.jpegData(compressionQuality: 0.82) else { continue }
+            try? CoordinatedFile.write(data, to: figuresFolder.appendingPathComponent(file))
+            imageCache.setObject(image, forKey: file as NSString)
+        }
+        let others = (notebook?.occlusions ?? []).filter { $0.source != source }
+        let merged = others + list
+        guard merged != notebook?.occlusions else { return }
+        mutate(structural: false) { $0.occlusions = merged }
+    }
+
     func image(named file: String) -> UIImage? {
         if let cached = imageCache.object(forKey: file as NSString) { return cached }
         let url = figuresFolder.appendingPathComponent(file)

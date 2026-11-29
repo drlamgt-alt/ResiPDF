@@ -126,9 +126,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Armar ResiPDF.swiftpm
+      - name: Armar «Bisturi PDF.swiftpm»
         run: |
-          P=ResiPDF.swiftpm
+          P="Bisturi PDF.swiftpm"
           rm -rf "$P"
           mkdir -p "$P/App"
           cp playgrounds/Package.swift "$P/"
@@ -140,20 +140,21 @@ jobs:
         id: check
         continue-on-error: true
         run: |
-          cd ResiPDF.swiftpm
+          cd "Bisturi PDF.swiftpm"
           set -o pipefail
-          xcodebuild -scheme ResiPDF -destination 'generic/platform=iOS Simulator' \
+          xcodebuild -scheme "Bisturi PDF" -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO build 2>&1 | tee ../playgrounds.log | tail -25
 
       - name: Mostrar errores de Playgrounds
         if: steps.check.outcome == 'failure'
         run: |
-          grep -E "error:" playgrounds.log | sed -E 's#^.*/ResiPDF.swiftpm/##' | sort -u | head -15 | while IFS= read -r line; do
+          echo "::warning::Swift Playgrounds NO compiló (ver errores abajo)"
+          grep -E "error:" playgrounds.log | sed -E "s#^.*/Bisturi PDF.swiftpm/##" | sort -u | head -15 | while IFS= read -r line; do
             echo "::warning::$line"
           done
 
       - name: Empaquetar
-        run: ditto -c -k --keepParent ResiPDF.swiftpm ResiPDF.swiftpm.zip
+        run: ditto -c -k --keepParent "Bisturi PDF.swiftpm" ResiPDF.swiftpm.zip
 
       - name: Publicar en Releases
         if: github.ref == 'refs/heads/main'

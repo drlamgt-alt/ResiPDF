@@ -4,13 +4,13 @@ import PackageDescription
 import AppleProductTypes
 
 let package = Package(
-    name: "ResiPDF",
+    name: "Bisturi PDF",
     platforms: [
         .iOS("17.0")
     ],
     products: [
         .iOSApplication(
-            name: "ResiPDF",
+            name: "Bisturi PDF",
             targets: ["AppModule"],
             bundleIdentifier: "com.resipdf.playgrounds",
             teamIdentifier: "",

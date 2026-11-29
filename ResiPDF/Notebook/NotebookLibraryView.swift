@@ -88,7 +88,10 @@ struct NotebookLibraryView: View {
         // Bilingüe: «colecistectomía» también encuentra «cholecystectomy».
         let variants = Bilingual.variants(q)
         for item in items {
-            for page in item.notebook.pages where Bilingual.matches(page.title, variants) {
+            // Título de la hoja o lo escrito a mano en ella (reconocido en el iPad).
+            let handwriting = HandwritingIndex.load(item.title)
+            for page in item.notebook.pages
+            where Bilingual.matches(page.title + " " + (handwriting[page.id.uuidString]?.text ?? ""), variants) {
                 out.append(LibraryHit(item: item, mark: nil, pageTitle: page.title))
             }
             for m in item.notebook.marks where !m.group.hasPrefix("Sello") {
@@ -133,6 +136,12 @@ struct NotebookLibraryView: View {
                     }
                 }
                 .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+            }
+        }
+        if trimmedQuery.count >= 3 {
+            BookTextResults(query: trimmedQuery) { url, page in
+                BookShelf.shared.updatePage(url.deletingPathExtension().lastPathComponent, page)
+                openBook(url)
             }
         }
     }
@@ -415,6 +424,7 @@ struct NotebookLibraryView: View {
         }
         items = found
         StudyReminders.reschedule(found.map(\.notebook))
+        for s in found { HandwritingIndex.update(book: s.title, pages: s.notebook.pages) }
         loading = false
     }
 

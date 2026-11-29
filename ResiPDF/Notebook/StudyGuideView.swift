@@ -29,6 +29,8 @@ struct StudyGuideView: View {
     /// 0 = de todos, 1 = solo mías, 2 = de mis compañeros.
     @State private var authorFilter = 0
     @State private var listening = false
+    @State private var videoMark: StudyMark?
+    @State private var videoText = ""
 
     /// Texto para escuchar la guía: por tema, primero las preguntas.
     private var guideScript: String {
@@ -129,6 +131,24 @@ struct StudyGuideView: View {
         }
         .sheet(isPresented: $showMethod) { StudyMethodView() }
         .sheet(isPresented: $showBank) { QuestionBankView(store: store) }
+        .alert("Video de esta marca", isPresented: Binding(get: { videoMark != nil }, set: { if !$0 { videoMark = nil } })) {
+            TextField("Enlace (YouTube, WebSurg…)", text: $videoText)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+            Button("Guardar") {
+                if let m = videoMark { store.setVideo(videoText, for: m.id) }
+                videoMark = nil
+            }
+            if let m = videoMark, store.video(for: m.id) != nil {
+                Button("Quitar video", role: .destructive) {
+                    store.setVideo("", for: m.id)
+                    videoMark = nil
+                }
+            }
+            Button("Cancelar", role: .cancel) { videoMark = nil }
+        } message: {
+            Text(videoMark.map { "«\($0.text.prefix(60))»" } ?? "")
+        }
     }
 
     /// Repasar con tarjetas (lo que toca hoy) o hacer un examen de práctica.
@@ -293,6 +313,27 @@ struct StudyGuideView: View {
                             .background(Circle().fill(Color(.tertiarySystemFill)))
                     }
                     .accessibilityLabel("Investigar en otras fuentes")
+                    if let video = store.video(for: mark.id), let url = URL(string: video) {
+                        Link(destination: url) {
+                            Image(systemName: "play.fill")
+                                .font(.caption.weight(.semibold))
+                                .frame(width: 26, height: 26)
+                                .background(Circle().fill(Color.red.opacity(0.15)))
+                                .foregroundStyle(.red)
+                        }
+                        .accessibilityLabel("Ver video")
+                    }
+                    Button {
+                        videoText = store.video(for: mark.id) ?? ""
+                        videoMark = mark
+                    } label: {
+                        Image(systemName: "video.badge.plus")
+                            .font(.caption.weight(.semibold))
+                            .frame(width: 26, height: 26)
+                            .background(Circle().fill(Color(.tertiarySystemFill)))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Enlazar un video a esta marca")
                     LocateButton(mark: mark) { if let onReveal { onReveal(mark) } else { onGo(mark.pageIndex) } }
                 }
                 Text(mark.displayText)
