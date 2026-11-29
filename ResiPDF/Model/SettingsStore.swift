@@ -142,6 +142,33 @@ enum WritingHand: String, Codable, CaseIterable, Identifiable {
     var freeEdge: DockEdge { self == .right ? .left : .right }
 }
 
+/// Herramientas del dock (además de los colores). Se eligen, se quitan y se ordenan en Preferencias.
+enum DockTool: String, Codable, CaseIterable, Identifiable {
+    case mode, tags, tools, eraser, undo, redo
+    var id: String { rawValue }
+    static let defaultOrder: [DockTool] = [.mode, .tags, .tools, .eraser, .undo, .redo]
+    var label: String {
+        switch self {
+        case .mode: return "Solo resaltar / solo subrayar"
+        case .tags: return "Etiquetas"
+        case .tools: return "Herramientas (flechas, íconos, notas…)"
+        case .eraser: return "Borrador"
+        case .undo: return "Deshacer"
+        case .redo: return "Rehacer"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .mode: return "highlighter"
+        case .tags: return "tag"
+        case .tools: return "ellipsis.circle"
+        case .eraser: return "eraser"
+        case .undo: return "arrow.uturn.backward"
+        case .redo: return "arrow.uturn.forward"
+        }
+    }
+}
+
 struct AppSettings: Codable, Equatable {
     var profiles: [PresetProfile] = PresetProfile.builtIn
     var activeProfileID: UUID?
@@ -174,6 +201,8 @@ struct AppSettings: Codable, Equatable {
     var writingHand: WritingHand = .right
     /// Dejar el Pencil quieto sobre la página abre los colores del lado de la otra mano.
     var pencilHoldPalette: Bool = true
+    /// Herramientas visibles en el dock, en orden (las que faltan están ocultas).
+    var dockTools: [DockTool] = DockTool.defaultOrder
 
     init() {
         activeProfileID = profiles.first?.id
@@ -229,7 +258,7 @@ struct AppSettings: Codable, Equatable {
         case profiles, activeProfileID, dockEdge, dockOffset, buttonSize, highlightOpacity, penWidth,
              fingerDrawing, doubleTap, squeeze, pencilHover, springLoaded, autoReturn, twoFingerUndo,
              stamps, currentStamp, tags, autoTagBar, readingMode, fingerRing, quickRecolor, pageTone, appearance,
-             writingHand, pencilHoldPalette, arrowKind
+             writingHand, pencilHoldPalette, arrowKind, dockTools
     }
 
     init(from decoder: Decoder) throws {
@@ -266,6 +295,7 @@ struct AppSettings: Codable, Equatable {
         appearance = value(.appearance, d.appearance)
         writingHand = value(.writingHand, d.writingHand)
         pencilHoldPalette = value(.pencilHoldPalette, d.pencilHoldPalette)
+        dockTools = value(.dockTools, d.dockTools)
         if profiles.isEmpty { profiles = d.profiles }
         // Las 5 configuraciones nuevas sustituyen a los patrones antiguos (una sola vez).
         PresetProfile.migrate(&profiles, active: &activeProfileID)

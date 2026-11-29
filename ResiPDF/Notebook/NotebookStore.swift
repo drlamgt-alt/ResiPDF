@@ -15,6 +15,9 @@ final class NotebookStore: ObservableObject {
     @Published private(set) var revision = 0
     /// true mientras se descarga el cuaderno de iCloud.
     @Published private(set) var isLoading = false
+    /// Estado visible de la sincronización de este cuaderno.
+    enum SyncState: Equatable { case idle, pending, saved(Date), merged(Date), failed }
+    @Published private(set) var syncState: SyncState = .idle
     private(set) var notebook: Notebook?
     /// Sube cada vez que el cuaderno se lee del disco (p. ej. cambios de otro iPad):
     /// la hoja abierta vuelve a cargar sus trazos.
@@ -132,6 +135,7 @@ final class NotebookStore: ObservableObject {
         if needsWrite {
             writeMerged(nb, conflicts: conflicts)
         }
+        if needsWrite || loadCount > 0 { syncState = .merged(Date()) }
         imageCache.removeAllObjects()
         if let id = currentPageID, !nb.pages.contains(where: { $0.id == id }) { currentPageID = nil }
         loadCount += 1
@@ -225,6 +229,7 @@ final class NotebookStore: ObservableObject {
 
     func scheduleSave() {
         saveWork?.cancel()
+        if syncState != .pending { syncState = .pending }
         let work = DispatchWorkItem { [weak self] in self?.saveNow() }
         saveWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: work)
@@ -251,6 +256,7 @@ final class NotebookStore: ObservableObject {
             }
             writeMerged(nb, conflicts: conflicts)
             NotebookBackups.snapshot(bookName, data: (try? JSONEncoder().encode(nb)) ?? Data())
+            syncState = .merged(Date())
             return
         }
         do {
@@ -259,7 +265,9 @@ final class NotebookStore: ObservableObject {
             try CoordinatedFile.write(data, to: fileURL)
             knownFileDate = CoordinatedFile.modificationDate(fileURL)
             hasUnsavedChanges = false
+            syncState = .saved(Date())
         } catch {
+            syncState = .failed
             print("No se pudo guardar el cuaderno: \(error)")
         }
     }
@@ -290,7 +298,27 @@ final class NotebookStore: ObservableObject {
             guard nb.pages.count > 1, let page = nb.pages.first(where: { $0.id == id }) else { return }
             nb.deletedPages[id.uuidString] = page.versions
             nb.pages.removeAll { $0.id == id }
+            nb.trash.removeAll { $0.expired || $0.id == id }
+            nb.trash.append(TrashedPage(page: page))
         }
+    }
+
+    var trash: [TrashedPage] { (notebook?.trash ?? []).filter { !$0.expired && !$0.restored }.sorted { $0.deleted > $1.deleted } }
+
+    /// Recupera una hoja de la papelera (vuelve al final, como copia nueva).
+    @discardableResult
+    func restorePage(_ id: UUID) -> UUID? {
+        var newID: UUID?
+        mutate { nb in
+            guard let i = nb.trash.firstIndex(where: { $0.id == id }) else { return }
+            var page = nb.trash[i].page
+            page.id = UUID()
+            page.versions = [:]
+            nb.pages.append(page)
+            nb.trash[i].restored = true
+            newID = page.id
+        }
+        return newID
     }
 
     func renamePage(_ id: UUID, to title: String) {

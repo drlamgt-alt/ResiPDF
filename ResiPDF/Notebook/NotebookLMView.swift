@@ -271,3 +271,31 @@ enum LMImport {
         return md
     }
 }
+
+/// Estado de la sincronización del cuaderno, a la vista (para confiar en que nada se pierde).
+struct SyncStateChip: View {
+    let state: NotebookStore.SyncState
+    var onTap: (String) -> Void = { _ in }
+    @ObservedObject private var sync = SyncFolder.shared
+
+    var body: some View {
+        let (symbol, text, color): (String, String, Color) = {
+            switch state {
+            case .idle: return (sync.isConnected ? "checkmark.icloud" : "ipad", sync.isConnected ? "Al día" : "En este iPad", .secondary)
+            case .pending: return ("arrow.triangle.2.circlepath", "Guardando…", .orange)
+            case .saved: return (sync.isConnected ? "checkmark.icloud.fill" : "checkmark.circle", "Guardado", .green)
+            case .merged: return ("arrow.triangle.merge", "Unido con otro dispositivo", Theme.accent)
+            case .failed: return ("exclamationmark.icloud", "No se pudo guardar", .red)
+            }
+        }()
+        return Button { onTap(text) } label: {
+            Label(text, systemImage: symbol)
+                .labelStyle(.iconOnly)
+                .font(.subheadline)
+                .foregroundStyle(color)
+        }
+        .buttonStyle(.plain)
+        .help(text)
+            .accessibilityLabel("Sincronización: \(text)")
+    }
+}

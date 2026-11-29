@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Banco de preguntas: cada uno añade preguntas de examen y vota las más probables.
 /// En un grupo de estudio se suman las de todos (con su autor); sin grupo, es tu banco personal.
@@ -13,6 +14,8 @@ struct QuestionBankView: View {
     @State private var addingError = false
     @State private var editingError: BankQuestion?
     @State private var showErrors = false
+    @State private var ankiShare: ExportFiles?
+    @State private var importingAnki = false
     /// Abre directo en «Mis errores».
     var startWithErrors = false
 
@@ -99,7 +102,27 @@ struct QuestionBankView: View {
                     Menu {
                         Button { adding = true } label: { Label("Nueva pregunta", systemImage: "plus.bubble") }
                         Button { addingError = true } label: { Label("Anotar un error", systemImage: "xmark.octagon") }
+                        Section("Anki") {
+                            Button {
+                                if let url = AnkiExport.file(for: store) { ankiShare = ExportFiles(urls: [url]) }
+                            } label: { Label("Exportar mis tarjetas a Anki", systemImage: "square.and.arrow.up") }
+                            Button { importingAnki = true } label: {
+                                Label("Importar de Anki (.txt)", systemImage: "square.and.arrow.down")
+                            }
+                        }
                     } label: { Label("Añadir", systemImage: "plus") }
+                }
+            }
+            .sheet(item: $ankiShare) { ShareSheet(items: $0.urls) }
+            .fileImporter(isPresented: $importingAnki, allowedContentTypes: [.plainText, .tabSeparatedText, .text]) { result in
+                guard case .success(let url) = result else { return }
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else { return }
+                for (q, a) in AnkiExport.questions(from: text) {
+                    var item = BankQuestion(question: q, answer: a, author: Author.current)
+                    item.citation = "Anki"
+                    store.addToBank(item)
                 }
             }
             .sheet(isPresented: $adding) {

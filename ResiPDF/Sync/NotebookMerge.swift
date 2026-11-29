@@ -90,6 +90,11 @@ enum NotebookMerge {
         for n in local.lmNotes + remote.lmNotes where !notes.contains(where: { $0.id == n.id }) { notes.append(n) }
         let gone = Set((local.lmNotes + remote.lmNotes).filter { $0.deleted }.map { $0.id })
         out.lmNotes = notes.map { n in var n = n; if gone.contains(n.id) { n.deleted = true }; return n }
+        var bin: [UUID: TrashedPage] = [:]
+        for t in local.trash + remote.trash where !t.expired {
+            if var old = bin[t.id] { old.restored = old.restored || t.restored; bin[t.id] = old } else { bin[t.id] = t }
+        }
+        out.trash = Array(bin.values).sorted { $0.deleted < $1.deleted }
         out.notebookLMURL = newer.notebookLMURL ?? local.notebookLMURL ?? remote.notebookLMURL
         // Las marcas del libro: las más completas (las del dispositivo que tiene el PDF al día).
         // En carpetas de estudio: las marcas de cada PDF vienen del dispositivo que lo abrió último;

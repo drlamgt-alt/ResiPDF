@@ -121,6 +121,7 @@ struct NotebookView: View {
                     Text(store.bookName).font(.headline).lineLimit(1)
                     Color.clear.frame(width: 0, height: 0)
                 }
+                SyncStateChip(state: store.syncState) { editor.showToast($0) }
             }
             .layoutPriority(-1)
             Spacer(minLength: 0)
@@ -534,6 +535,31 @@ struct PagesOverview: View {
                 }
             }
             .padding(24)
+            if !store.trash.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("Papelera · se guardan \(TrashedPage.days) días", systemImage: "trash")
+                        .font(.headline)
+                    ForEach(store.trash) { t in
+                        HStack {
+                            Image(systemName: t.page.paper.symbol).foregroundStyle(.secondary)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(t.page.title).lineLimit(1)
+                                Text("Borrada el \(t.deleted.formatted(date: .abbreviated, time: .shortened))")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Recuperar") {
+                                if let id = store.restorePage(t.id) { onOpen(id) }
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                }
+                .padding(16)
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+                .padding(.horizontal, 24)
+                .padding(.bottom, 24)
+            }
         }
     }
 }

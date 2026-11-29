@@ -83,8 +83,22 @@ final class StudySession: ObservableObject {
         guard let item = current else { return }
         item.store.logExamAnswer(item.card.id, correct: ok)
         answered += 1
+        topicTotals[item.card.topic, default: 0] += 1
         if ok { correct += 1 } else { missedTopics[item.card.topic, default: 0] += 1 }
         advance()
+    }
+
+    /// Preguntas respondidas por tema (informe del simulacro).
+    @Published private(set) var topicTotals: [String: Int] = [:]
+    let started = Date()
+    private(set) var ended: Date?
+
+    /// Se acabó el tiempo del simulacro: lo que no respondiste cuenta como no respondido.
+    func finishNow() {
+        guard !finished else { return }
+        ended = Date()
+        withAnimation(.snappy) { index = queue.count }
+        saveAll()
     }
 
     private func advance() {
@@ -107,14 +121,19 @@ struct FlashcardsView: View {
 
     private let subjectName: String?
 
+    @AppStorage("Bisturi.voz") private var speakAloud = false
     /// Título propio (ej. «Entre casos»).
     private var customTitle: String?
 
+    /// Simulacro cronometrado: minutos para todo el bloque (nil = sin reloj).
+    private var timeLimit: TimeInterval?
+
     init(mode: StudySession.Mode, stores: [NotebookStore], subjectID: String? = nil, startRevealed: Bool = false,
-         limit: Int? = nil, title: String? = nil) {
+         limit: Int? = nil, title: String? = nil, timeLimit: TimeInterval? = nil) {
         _session = StateObject(wrappedValue: StudySession(mode: mode, stores: stores, subjectID: subjectID,
                                                           examSize: limit ?? 20, limit: limit))
         customTitle = title
+        self.timeLimit = timeLimit
         self.startRevealed = startRevealed
         subjectName = Subjects.subject(id: subjectID)?.name
     }
@@ -145,10 +164,46 @@ struct FlashcardsView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cerrar") { session.saveAll(); dismiss() }
                 }
+                if let timeLimit, !session.finished, !session.queue.isEmpty {
+                    ToolbarItem(placement: .principal) {
+                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                            let left = max(0, timeLimit - context.date.timeIntervalSince(session.started))
+                            Label(String(format: "%d:%02d", Int(left) / 60, Int(left) % 60), systemImage: "timer")
+                                .font(.headline.monospacedDigit())
+                                .foregroundStyle(left < 60 ? Color.red : Color.primary)
+                                .onChange(of: left == 0) { _, over in if over { session.finishNow() } }
+                        }
+                    }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        speakAloud.toggle()
+                        if speakAloud { speakCurrent() } else { Speaker.shared.stop() }
+                    } label: {
+                        Image(systemName: speakAloud ? "speaker.wave.2.fill" : "speaker.slash")
+                    }
+                    .accessibilityLabel(speakAloud ? "Dejar de leer en voz alta" : "Leer en voz alta")
+                }
             }
         }
         .tint(Theme.accent)
-        .onAppear { if startRevealed { session.revealed = true } }
+        .onAppear {
+            if startRevealed { session.revealed = true }
+            if speakAloud { speakCurrent() }
+        }
+        .onChange(of: session.index) { _, _ in if speakAloud { speakCurrent() } }
+        .onChange(of: session.revealed) { _, shown in if speakAloud, shown { speakCurrent() } }
+        .onDisappear { Speaker.shared.stop() }
+    }
+
+    /// Lee la pregunta; si ya está volteada, la respuesta.
+    private func speakCurrent() {
+        guard let card = session.current?.card else { Speaker.shared.stop(); return }
+        if session.revealed {
+            Speaker.shared.say("Respuesta: " + card.answer + (card.back != card.answer ? ". " + card.back : ""))
+        } else {
+            Speaker.shared.say(card.front)
+        }
     }
 
     // MARK: - Tarjeta
@@ -337,6 +392,32 @@ struct FlashcardsView: View {
                 Text("Repasaste \(session.answered) tarjetas. Las que fallaste volverán pronto; las que sabías, en unos días.")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
+            }
+            if timeLimit != nil {
+                let used = (session.ended ?? Date()).timeIntervalSince(session.started)
+                let unanswered = session.total - session.answered
+                Text("Tiempo: \(Int(used) / 60) min \(Int(used) % 60) s"
+                     + (unanswered > 0 ? " · \(unanswered) sin responder" : ""))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                if !session.topicTotals.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Informe por tema").font(.headline)
+                        ForEach(session.topicTotals.sorted { $0.value > $1.value }.prefix(10), id: \.key) { topic, n in
+                            let ok = n - (session.missedTopics[topic] ?? 0)
+                            HStack {
+                                Text(topic).lineLimit(1)
+                                Spacer()
+                                Text("\(ok)/\(n) · \(ok * 100 / max(n, 1)) %")
+                                    .monospacedDigit()
+                                    .foregroundStyle(ok * 100 / max(n, 1) >= 70 ? Color.green : Color.orange)
+                            }
+                        }
+                    }
+                    .padding(16)
+                    .frame(maxWidth: 480)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+                }
             }
             if !missed.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {

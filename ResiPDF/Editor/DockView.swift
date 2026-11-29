@@ -63,7 +63,7 @@ struct DockView: View {
     /// Tamaño de los círculos: el preferido, o menor si no caben todos.
     private func dotSize(for area: CGSize) -> CGFloat {
         let preferred = store.settings.buttonSize.points
-        let items = CGFloat(store.settings.presets.count + 9)
+        let items = CGFloat(store.settings.presets.count + store.settings.dockTools.count + 3)
         let length = (edge.isVertical ? area.height : area.width) - 2 * Self.margin - 40
         let fit = (length - spacing * (items - 1)) / items - 6
         return max(24, min(preferred, fit))
@@ -105,15 +105,8 @@ struct DockView: View {
                     presetDot(preset, index: index, size: size)
                 }
                 divider
-                styleToggle(size: size)
-                tagMenu(size: size)
-                toolsMenu(size: size)
-                toolButton(.eraser, symbol: "eraser", label: "Borrador", size: size)
-                iconButton("arrow.uturn.backward", label: "Deshacer", size: size) {
-                    if undoManager?.canUndo == true { undoManager?.undo() }
-                }
-                iconButton("arrow.uturn.forward", label: "Rehacer", size: size) {
-                    if undoManager?.canRedo == true { undoManager?.redo() }
+                ForEach(store.settings.dockTools) { tool in
+                    dockTool(tool, size: size)
                 }
                 iconButton(collapseSymbol, label: "Plegar", size: size) {
                     withAnimation(.spring(response: 0.3)) { editor.dockCollapsed = true }
@@ -203,6 +196,25 @@ struct DockView: View {
                     }
             )
             .accessibilityLabel("Mover barra de colores")
+    }
+
+    /// Una herramienta del dock (las que elegiste en Preferencias, en tu orden).
+    @ViewBuilder
+    private func dockTool(_ tool: DockTool, size: CGFloat) -> some View {
+        switch tool {
+        case .mode: styleToggle(size: size)
+        case .tags: tagMenu(size: size)
+        case .tools: toolsMenu(size: size)
+        case .eraser: toolButton(.eraser, symbol: "eraser", label: "Borrador", size: size)
+        case .undo:
+            iconButton("arrow.uturn.backward", label: "Deshacer", size: size) {
+                if undoManager?.canUndo == true { undoManager?.undo() }
+            }
+        case .redo:
+            iconButton("arrow.uturn.forward", label: "Rehacer", size: size) {
+                if undoManager?.canRedo == true { undoManager?.redo() }
+            }
+        }
     }
 
     private func collapsedDot(size: CGFloat) -> some View {

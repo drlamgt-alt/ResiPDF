@@ -85,13 +85,14 @@ struct NotebookLibraryView: View {
         let q = trimmedQuery
         guard q.count >= 2 else { return [] }
         var out: [LibraryHit] = []
+        // Bilingüe: «colecistectomía» también encuentra «cholecystectomy».
+        let variants = Bilingual.variants(q)
         for item in items {
-            for page in item.notebook.pages where page.title.localizedCaseInsensitiveContains(q) {
+            for page in item.notebook.pages where Bilingual.matches(page.title, variants) {
                 out.append(LibraryHit(item: item, mark: nil, pageTitle: page.title))
             }
             for m in item.notebook.marks where !m.group.hasPrefix("Sello") {
-                if m.text.localizedCaseInsensitiveContains(q) || m.context.localizedCaseInsensitiveContains(q)
-                    || m.topic.localizedCaseInsensitiveContains(q) || m.tags.contains(where: { $0.localizedCaseInsensitiveContains(q) }) {
+                if Bilingual.matches(m.text + " " + m.context + " " + m.topic + " " + m.tags.joined(separator: " "), variants) {
                     out.append(LibraryHit(item: item, mark: m, pageTitle: nil))
                 }
             }
@@ -413,6 +414,7 @@ struct NotebookLibraryView: View {
             }
         }
         items = found
+        StudyReminders.reschedule(found.map(\.notebook))
         loading = false
     }
 

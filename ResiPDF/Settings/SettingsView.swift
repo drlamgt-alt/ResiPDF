@@ -39,6 +39,7 @@ struct SettingsView: View {
                 speedSection
                 readingSection
                 stampsSection
+                RemindersSection()
                 Section {
                     LabeledContent(Brand.dotted, value: AppVersion.current)
                     LabeledContent("Fecha de la versión", value: AppVersion.date)
@@ -261,6 +262,11 @@ struct SettingsView: View {
                 ForEach(ButtonSize.allCases) { Text($0.label).tag($0) }
             }
             .pickerStyle(.segmented)
+            NavigationLink {
+                DockToolsEditor()
+            } label: {
+                Label("Herramientas del dock (\(store.settings.dockTools.count))", systemImage: "slider.horizontal.below.rectangle")
+            }
         } header: {
             Text("Dock de colores")
         } footer: {
@@ -492,5 +498,41 @@ struct PresetEditor: View {
         .lineLimit(1)
         .minimumScaleFactor(0.6)
         .padding(.vertical, 6)
+    }
+}
+
+/// Elegir, quitar y ordenar las herramientas del dock (sin rediseños impuestos).
+struct DockToolsEditor: View {
+    @EnvironmentObject private var store: SettingsStore
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(store.settings.dockTools) { tool in
+                    Label(tool.label, systemImage: tool.symbol)
+                }
+                .onMove { store.settings.dockTools.move(fromOffsets: $0, toOffset: $1) }
+                .onDelete { store.settings.dockTools.remove(atOffsets: $0) }
+            } header: {
+                Text("En el dock")
+            } footer: {
+                Text("Arrastra ≡ para cambiar el orden; desliza para quitar. Los colores y el botón de plegar siempre están.")
+            }
+            let hidden = DockTool.allCases.filter { !store.settings.dockTools.contains($0) }
+            if !hidden.isEmpty {
+                Section("Ocultas") {
+                    ForEach(hidden) { tool in
+                        Button { store.settings.dockTools.append(tool) } label: {
+                            Label(tool.label, systemImage: "plus.circle.fill")
+                        }
+                    }
+                }
+            }
+            Section {
+                Button("Volver al orden original") { store.settings.dockTools = DockTool.defaultOrder }
+            }
+        }
+        .environment(\.editMode, .constant(.active))
+        .navigationTitle("Herramientas del dock")
     }
 }

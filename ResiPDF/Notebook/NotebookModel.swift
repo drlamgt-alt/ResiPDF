@@ -249,6 +249,8 @@ struct Notebook: Codable {
     var notebookLMURL: String?
     /// Lo que trajiste de NotebookLM (resúmenes, guías, notas).
     var lmNotes: [LMNote] = []
+    /// Papelera: hojas borradas en los últimos 30 días (se pueden recuperar).
+    var trash: [TrashedPage] = []
 
     /// Tamaño lógico de cada hoja (proporción A4). Es igual en iPad mini y Pro,
     /// así los trazos se ven idénticos en todos los dispositivos.
@@ -265,7 +267,7 @@ struct Notebook: Codable {
 
     enum CodingKeys: String, CodingKey {
         case bookTitle, pages, figures, marks, reviewed, cards, studyLog, subject, coverHex, created, modified,
-             deletedPages, deletedFigures, bank, notebookLMURL, lmNotes
+             deletedPages, deletedFigures, bank, notebookLMURL, lmNotes, trash
     }
 
     /// Tolerante: los cuadernos guardados con versiones anteriores siguen abriéndose.
@@ -287,6 +289,7 @@ struct Notebook: Codable {
         bank = (try? c.decodeIfPresent([BankQuestion].self, forKey: .bank)) ?? []
         notebookLMURL = try? c.decodeIfPresent(String.self, forKey: .notebookLMURL)
         lmNotes = (try? c.decodeIfPresent([LMNote].self, forKey: .lmNotes)) ?? []
+        trash = (try? c.decodeIfPresent([TrashedPage].self, forKey: .trash)) ?? []
     }
 
     /// Marcas que van a la guía de estudio (sin sellos ni comentarios sueltos).
@@ -434,4 +437,16 @@ struct LMNote: Codable, Identifiable, Hashable {
     var created = Date()
     /// Borrada (se guarda para que no reaparezca al unir con otro dispositivo).
     var deleted = false
+}
+
+/// Hoja en la papelera (30 días).
+struct TrashedPage: Codable, Identifiable, Equatable {
+    var page: NotebookPage
+    var deleted = Date()
+    /// Ya se recuperó (se guarda para que otro dispositivo no la vuelva a poner en la papelera).
+    var restored = false
+    var id: UUID { page.id }
+
+    static let days = 30
+    var expired: Bool { deleted < Date().addingTimeInterval(-Double(Self.days) * 86_400) }
 }

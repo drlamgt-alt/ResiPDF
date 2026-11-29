@@ -38,6 +38,8 @@ enum StudyCards {
     static let blank = "▁▁▁▁▁"
     /// Tarjetas nuevas que se agregan a cada repaso como máximo.
     static let newPerSession = 20
+    /// Con tantas tarjetas atrasadas se pausan las nuevas (plan de rescate).
+    static let rescueThreshold = 80
 
     // MARK: - Crear tarjetas
 
@@ -147,7 +149,9 @@ enum StudyCards {
         // Primero lo atrasado; de lo nuevo, primero las preguntas de examen.
         let rank: (Flashcard) -> Int = { $0.action == .question ? 0 : ($0.action == .memorize ? 1 : 2) }
         let newOnes = fresh.sorted { rank($0) == rank($1) ? $0.pageIndex < $1.pageIndex : rank($0) < rank($1) }
-        return due.sorted { $0.1 < $1.1 }.map(\.0) + newOnes.prefix(newPerSession)
+        // Plan de rescate: si tienes muchas atrasadas, no se agregan nuevas hasta ponerte al día.
+        let newLimit = due.count >= rescueThreshold ? 0 : (due.count >= rescueThreshold / 2 ? newPerSession / 4 : newPerSession)
+        return due.sorted { $0.1 < $1.1 }.map(\.0) + newOnes.prefix(newLimit)
     }
 
     static func dueCount(in notebook: Notebook, now: Date = Date()) -> Int {

@@ -511,6 +511,15 @@ struct EditorView: View {
                 Button { showLibrary = true } label: {
                     Label("Mis cuadernos", systemImage: "books.vertical")
                 }
+                if UIDevice.current.userInterfaceIdiom == .pad {
+                    Button {
+                        // Abre otra ventana de Bisturí: con Split View o Stage Manager quedan dos libros lado a lado.
+                        UIApplication.shared.requestSceneSessionActivation(nil, userActivity: nil,
+                                                                           options: nil, errorHandler: nil)
+                    } label: {
+                        Label("Abrir otro libro al lado", systemImage: "rectangle.split.2x1")
+                    }
+                }
                 Divider()
                 Button { showSettings = true } label: {
                     Label("Preferencias", systemImage: "gearshape")

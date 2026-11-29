@@ -86,6 +86,7 @@ struct StudyPlanCard: View {
 
     @State private var editing = false
     @State private var guardToday = StudyPlan.isGuardToday
+    @State private var mock = false
     @AppStorage(StudyPlan.examDateKey) private var examTime: Double = 0
     @AppStorage(StudyPlan.examNameKey) private var examName = ""
     @AppStorage(StudyPlan.goalKey) private var goal = 0
@@ -166,6 +167,7 @@ struct StudyPlanCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .sheet(isPresented: $editing) { StudyPlanSettings() }
+        .sheet(isPresented: $mock) { MockExamSetup(notebookTitles: items.map { $0.title }) }
     }
 
     @ViewBuilder
@@ -173,6 +175,7 @@ struct StudyPlanCard: View {
         quick("Entre casos · 2 min", "timer", action: onMicro)
         quick("Ficha pre-caso", "cross.case", action: onPreCase)
         quick("Mis errores", "xmark.octagon", action: onErrors)
+        quick("Simulacro", "timer.circle", action: { mock = true })
     }
 
     private func quick(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
@@ -212,6 +215,7 @@ struct StudyPlanSettings: View {
                 } footer: {
                     Text("Con la fecha, la app reparte las tarjetas que te faltan entre los días que quedan.")
                 }
+                RemindersSection()
                 Section {
                     Stepper(value: Binding(get: { StudyPlan.weeklyGoal }, set: { goal = $0 }), in: 20...2000, step: 10) {
                         Text("Meta semanal: \(StudyPlan.weeklyGoal) tarjetas")
@@ -510,5 +514,47 @@ struct PreCaseView: View {
         guard !t.isEmpty else { return }
         item.steps.append(.init(text: t))
         newStep = ""
+    }
+}
+
+// MARK: - Simulacro cronometrado
+
+/// Simulacro fiel al examen: bloque de N preguntas al azar con reloj y, al final, informe por tema.
+struct MockExamSetup: View {
+    let notebookTitles: [String]
+    @Environment(\.dismiss) private var dismiss
+    @State private var size = 50
+    @State private var minutes = 60
+    @State private var running = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Preguntas", selection: $size) {
+                        ForEach([25, 50, 100, 200], id: \.self) { Text("\($0)").tag($0) }
+                    }
+                    Stepper("Tiempo: \(minutes) min", value: $minutes, in: 5...300, step: 5)
+                    Text("Ritmo: \(String(format: "%.1f", Double(minutes) / Double(size))) min por pregunta")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } footer: {
+                    Text("Preguntas de todos tus cuadernos (marcas, banco y errores), priorizando las de examen y las que más fallas. Al acabarse el tiempo se cierra y ves tu informe por tema.")
+                }
+                Section {
+                    Button { running = true } label: {
+                        Label("Empezar simulacro", systemImage: "timer").font(.headline)
+                    }
+                }
+            }
+            .navigationTitle("Simulacro")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { dismiss() } } }
+            .fullScreenCover(isPresented: $running) {
+                FlashcardsView(mode: .exam, stores: notebookTitles.map { NotebookStore(bookName: $0) },
+                               limit: size, title: "Simulacro · \(size) preguntas",
+                               timeLimit: TimeInterval(minutes * 60))
+            }
+        }
     }
 }

@@ -28,6 +28,19 @@ struct StudyGuideView: View {
     @State private var showBank = false
     /// 0 = de todos, 1 = solo mías, 2 = de mis compañeros.
     @State private var authorFilter = 0
+    @State private var listening = false
+
+    /// Texto para escuchar la guía: por tema, primero las preguntas.
+    private var guideScript: String {
+        let byTopic = Dictionary(grouping: marks.filter { !$0.text.isEmpty }) { $0.topic.isEmpty ? "Sin tema" : $0.topic }
+        var parts: [String] = ["Guía de \(store.bookName)."]
+        for topic in byTopic.keys.sorted() {
+            parts.append("Tema: \(topic).")
+            let list = byTopic[topic]!.sorted { ($0.action == .question ? 0 : 1, $0.pageIndex) < ($1.action == .question ? 0 : 1, $1.pageIndex) }
+            for m in list.prefix(60) { parts.append(m.text.hasSuffix(".") ? m.text : m.text + ".") }
+        }
+        return parts.joined(separator: " ")
+    }
 
     private var hasOthers: Bool { store.studyMarks.contains { !Author.isMine($0.author) } }
 
@@ -71,6 +84,14 @@ struct StudyGuideView: View {
                     Button { showBank = true } label: {
                         Label("Banco de preguntas \(store.isShared ? "del grupo" : "")  ·  \(store.bank.count)",
                               systemImage: "tray.full")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    Button {
+                        if listening { Speaker.shared.stop() } else { Speaker.shared.say(guideScript) }
+                        listening.toggle()
+                    } label: {
+                        Label(listening ? "Dejar de escuchar" : "Escuchar la guía en voz alta",
+                              systemImage: listening ? "stop.circle" : "headphones")
                             .font(.subheadline.weight(.semibold))
                     }
                 }
