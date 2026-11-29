@@ -86,8 +86,17 @@ enum NotebookMerge {
         }
         out.studyLog = local.studyLog.merging(remote.studyLog) { Swift.max($0, $1) }
         out.bank = mergeBank(local.bank, remote.bank)
+        var notes = newer.lmNotes
+        for n in local.lmNotes + remote.lmNotes where !notes.contains(where: { $0.id == n.id }) { notes.append(n) }
+        let gone = Set((local.lmNotes + remote.lmNotes).filter { $0.deleted }.map { $0.id })
+        out.lmNotes = notes.map { n in var n = n; if gone.contains(n.id) { n.deleted = true }; return n }
+        out.notebookLMURL = newer.notebookLMURL ?? local.notebookLMURL ?? remote.notebookLMURL
         // Las marcas del libro: las más completas (las del dispositivo que tiene el PDF al día).
-        if newer.marks.isEmpty { out.marks = local.marks.isEmpty ? remote.marks : local.marks }
+        // En carpetas de estudio: las marcas de cada PDF vienen del dispositivo que lo abrió último;
+        // las de PDFs que el otro no tocó se conservan.
+        let older = newer.modified == local.modified ? remote : local
+        let newerSources = Set(newer.marks.map { $0.source })
+        out.marks = newer.marks + older.marks.filter { !newerSources.contains($0.source) }
 
         out.created = Swift.min(local.created, remote.created)
         out.modified = Swift.max(local.modified, remote.modified)
@@ -103,8 +112,18 @@ enum NotebookMerge {
                 let newer = q.edited > old.edited ? q : old
                 old.question = newer.question
                 old.answer = newer.answer
+                old.reason = newer.reason
+                old.topic = newer.topic
+                old.citation = newer.citation
+                old.videoURL = newer.videoURL
+                old.flagNote = newer.flagNote
                 old.edited = newer.edited
                 old.votes.formUnion(q.votes)
+                // «Dato dudoso» y «verificado»: gana el último cambio (se pueden quitar).
+                old.flags = newer.flags
+                old.verified = newer.verified
+                old.kind = newer.kind
+                old.pageIndex = newer.pageIndex
                 old.deleted = old.deleted || q.deleted
                 byID[q.id] = old
             } else {

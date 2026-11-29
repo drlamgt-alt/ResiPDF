@@ -11,6 +11,8 @@ enum NotebookSection: Hashable {
     case overview
     case page(UUID)
     case annex(AnnexKind)
+    /// Enlace con NotebookLM: fuentes de ida, resúmenes y preguntas de vuelta.
+    case notebookLM
 }
 
 struct ExportFiles: Identifiable {
@@ -26,6 +28,10 @@ struct NotebookView: View {
     /// nil cuando el cuaderno se abre sin su libro (desde «Cuadernos»).
     let pdf: PDFDocument?
     @Binding var fullScreen: Bool
+    /// PDF abierto, cuando el cuaderno es de una carpeta de estudio (varios PDF, un cuaderno).
+    var source: String = ""
+    /// PDF del cuaderno (para compartirlos a NotebookLM).
+    var sourceURLs: [URL] = []
     var onClose: () -> Void
 
     @State private var section: NotebookSection?
@@ -64,7 +70,7 @@ struct NotebookView: View {
                 if Task.isCancelled { return }
             }
             let items = AnnotationBrowser.collect(pdf: pdf, store: settings)
-            store.updateMarks(StudyGuide.build(items: items, pdf: pdf))
+            store.updateMarks(StudyGuide.build(items: items, pdf: pdf), source: source)
         }
         .onDisappear { store.saveNow() }
         .alert("Nombre de la hoja", isPresented: Binding(
@@ -233,6 +239,9 @@ struct NotebookView: View {
                     chip(.overview, selected: section == .overview) {
                         Label("Hojas", systemImage: "square.grid.2x2")
                     }
+                    chip(.notebookLM, selected: section == .notebookLM) {
+                        Label("NotebookLM", systemImage: "sparkles.rectangle.stack")
+                    }
                     Divider().frame(height: 22).padding(.horizontal, 4)
                     ForEach(Array(store.pages.enumerated()), id: \.element.id) { index, page in
                         pageChip(page, number: index + 1)
@@ -350,6 +359,8 @@ struct NotebookView: View {
         case .annex(let kind)?:
             AnnexView(kind: kind, store: store, presets: settings.settings.presets,
                       onGo: goToBookPage, onInsert: insertFigure, onReveal: revealMark)
+        case .notebookLM?:
+            NotebookLMView(store: store, pdfURLs: sourceURLs)
         case nil:
             Color.clear
         }
@@ -402,6 +413,10 @@ struct NotebookView: View {
 
     /// Lleva al libro y deja la marca iluminada (dudas, ideas, preguntas…).
     private func revealMark(_ mark: StudyMark) {
+        if !mark.source.isEmpty, mark.source != source {
+            editor.showToast("Esta marca es de «\(mark.source)», p. \(mark.pageIndex + 1). Ábrelo desde su carpeta.")
+            return
+        }
         guard let pdf, pdf.page(at: mark.pageIndex) != nil else {
             editor.showToast("Abre el libro para ir a la p. \(mark.pageIndex + 1)")
             return

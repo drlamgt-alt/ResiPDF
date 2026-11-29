@@ -27,6 +27,9 @@ let package = Package(
                 .landscapeRight,
                 .landscapeLeft,
                 .portraitUpsideDown(.when(deviceFamilies: [.pad]))
+            ],
+            capabilities: [
+                .camera(purposeString: "Para fotografiar una pregunta que fallaste y leer su texto (cuaderno de errores).")
             ]
         )
     ],

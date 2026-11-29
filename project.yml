@@ -37,6 +37,8 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
         ITSAppUsesNonExemptEncryption: false
+        NSCameraUsageDescription: "Para fotografiar una pregunta que fallaste y leer su texto (cuaderno de errores)."
+        NSPhotoLibraryUsageDescription: "Para leer el texto de una captura de pantalla de una pregunta (cuaderno de errores)."
         # Abrir y guardar el PDF en su ubicación original (sin importarlo)
         LSSupportsOpeningDocumentsInPlace: true
         UISupportsDocumentBrowser: true

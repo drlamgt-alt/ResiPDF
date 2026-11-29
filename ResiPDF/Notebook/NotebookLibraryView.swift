@@ -61,6 +61,9 @@ struct NotebookLibraryView: View {
     @State private var backupsFor: NotebookSummary?
     @State private var pickingBook = false
     @State private var bookError: BookError?
+    @State private var micro = false
+    @State private var preCase = false
+    @State private var errorsStore: NotebookStore?
 
     /// Libro que ya está abierto detrás de esta pantalla (tocar su portada solo cierra la biblioteca).
     var currentBook: String? = nil
@@ -179,6 +182,19 @@ struct NotebookLibraryView: View {
         opened = item
     }
 
+    /// Abre (o crea) el cuaderno de una carpeta de estudio.
+    private func openNotebook(named name: String) {
+        if let item = items.first(where: { $0.title == name }) { open(item, section: .guide); return }
+        let store = NotebookStore(bookName: name)
+        if !store.exists {
+            store.create()
+            store.saveNow()
+        }
+        open(NotebookSummary(id: store.folder, notebook: store.notebook ?? Notebook(bookTitle: name, pages: []),
+                             firstPage: nil), section: .guide)
+        Task { await reload(checkSync: false) }
+    }
+
     private func createNotebook() {
         let name = NotebookStore.safeName(newName.isEmpty ? "Cuaderno \(items.count + 1)" : newName)
         newName = ""
@@ -200,6 +216,11 @@ struct NotebookLibraryView: View {
                     BookShelfView(onOpen: openBook, onOpenOther: { pickingBook = true })
                 }
                 SyncStatusBanner()
+                if trimmedQuery.isEmpty {
+                    StudyFoldersSection(
+                        onOpenPDF: { url in DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { openBook(url) } },
+                        onOpenNotebook: { name in DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { openNotebook(named: name) } })
+                }
                 if loading && items.isEmpty {
                     ProgressView("Buscando cuadernos…")
                         .frame(maxWidth: .infinity)
@@ -221,6 +242,10 @@ struct NotebookLibraryView: View {
                                    onReview: { studyMode = .review },
                                    onExam: { studyMode = .exam },
                                    onOpen: { open($0) })
+                    StudyPlanCard(items: items,
+                                  onMicro: { micro = true },
+                                  onPreCase: { preCase = true },
+                                  onErrors: { errorsStore = ErrorsNotebook.store() })
                     summaryStrip
                     Text("Tus cuadernos")
                         .font(.title3.weight(.bold))
@@ -273,6 +298,16 @@ struct NotebookLibraryView: View {
         }
         .fullScreenCover(item: $studyMode, onDismiss: { Task { await reload(checkSync: false) } }) { mode in
             FlashcardsView(mode: mode, stores: items.map { NotebookStore(bookName: $0.title) })
+        }
+        .fullScreenCover(isPresented: $micro, onDismiss: { Task { await reload(checkSync: false) } }) {
+            let stores = items.map { NotebookStore(bookName: $0.title) }
+            let due = items.reduce(0) { $0 + $1.dueCount }
+            FlashcardsView(mode: due > 0 ? .review : .exam, stores: stores,
+                           limit: StudyPlan.microSize, title: "Entre casos · 2 min")
+        }
+        .sheet(isPresented: $preCase) { PreCaseListView(notebooks: items.map(\.notebook)) }
+        .sheet(item: $errorsStore, onDismiss: { Task { await reload(checkSync: false) } }) { store in
+            QuestionBankView(store: store, startWithErrors: true)
         }
         .sheet(isPresented: $showMethod) { StudyMethodView() }
         .sheet(item: $backupsFor) { item in

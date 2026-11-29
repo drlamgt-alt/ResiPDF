@@ -179,6 +179,8 @@ struct StudyMark: Codable, Hashable, Identifiable {
     var y: Double = 0
     /// Quién la hizo (grupos de estudio). Vacío = tú.
     var author: String = ""
+    /// PDF de donde viene (en una carpeta de estudio hay varios). Vacío = el libro del cuaderno.
+    var source: String = ""
 
     var color: UIColor { UIColor(hex: hex) }
     var displayText: String { text.isEmpty ? "(\(kind.lowercased()))" : text }
@@ -186,7 +188,7 @@ struct StudyMark: Codable, Hashable, Identifiable {
 
 extension StudyMark {
     enum CodingKeys: String, CodingKey {
-        case id, pageIndex, action, group, kind, text, hex, tags, topic, context, y, author
+        case id, pageIndex, action, group, kind, text, hex, tags, topic, context, y, author, source
     }
 
     /// Tolerante: las marcas guardadas por versiones anteriores siguen leyéndose.
@@ -204,6 +206,7 @@ extension StudyMark {
         context = try c.decodeIfPresent(String.self, forKey: .context) ?? ""
         y = try c.decodeIfPresent(Double.self, forKey: .y) ?? 0
         author = (try? c.decodeIfPresent(String.self, forKey: .author)) ?? ""
+        source = (try? c.decodeIfPresent(String.self, forKey: .source)) ?? ""
     }
 }
 
@@ -242,6 +245,10 @@ struct Notebook: Codable {
     var deletedFigures: Set<String> = []
     /// Banco de preguntas del grupo (cada uno añade y vota las más probables de examen).
     var bank: [BankQuestion] = []
+    /// Enlace al cuaderno de NotebookLM de este libro o carpeta.
+    var notebookLMURL: String?
+    /// Lo que trajiste de NotebookLM (resúmenes, guías, notas).
+    var lmNotes: [LMNote] = []
 
     /// Tamaño lógico de cada hoja (proporción A4). Es igual en iPad mini y Pro,
     /// así los trazos se ven idénticos en todos los dispositivos.
@@ -258,7 +265,7 @@ struct Notebook: Codable {
 
     enum CodingKeys: String, CodingKey {
         case bookTitle, pages, figures, marks, reviewed, cards, studyLog, subject, coverHex, created, modified,
-             deletedPages, deletedFigures, bank
+             deletedPages, deletedFigures, bank, notebookLMURL, lmNotes
     }
 
     /// Tolerante: los cuadernos guardados con versiones anteriores siguen abriéndose.
@@ -278,6 +285,8 @@ struct Notebook: Codable {
         deletedPages = (try? c.decodeIfPresent([String: [String: Int]].self, forKey: .deletedPages)) ?? [:]
         deletedFigures = (try? c.decodeIfPresent(Set<String>.self, forKey: .deletedFigures)) ?? []
         bank = (try? c.decodeIfPresent([BankQuestion].self, forKey: .bank)) ?? []
+        notebookLMURL = try? c.decodeIfPresent(String.self, forKey: .notebookLMURL)
+        lmNotes = (try? c.decodeIfPresent([LMNote].self, forKey: .lmNotes)) ?? []
     }
 
     /// Marcas que van a la guía de estudio (sin sellos ni comentarios sueltos).
@@ -362,6 +371,22 @@ struct BankQuestion: Codable, Identifiable, Hashable {
     var markID: String?
     var markText: String?
     var markY: Double?
+    /// «pregunta» (banco) o «error» (pregunta que fallaste en un banco externo: TrueLearn, ENARM…).
+    var kind: String = "pregunta"
+    /// Por qué la fallaste: no lo sabía, leí mal, confundí, lo olvidé.
+    var reason: String = ""
+    var topic: String = ""
+    /// Cita: libro, edición y página (para no estudiar errores).
+    var citation: String = ""
+    /// Quiénes la marcaron como «dato dudoso».
+    var flags: Set<String> = []
+    var flagNote: String = ""
+    var verified = false
+    /// Video del procedimiento (YouTube, WebSurg…).
+    var videoURL: String = ""
+
+    var isError: Bool { kind == "error" }
+    var isDoubtful: Bool { !flags.isEmpty && !verified }
 
     init(question: String, answer: String = "", pageIndex: Int? = nil, author: String) {
         self.question = question
@@ -371,7 +396,8 @@ struct BankQuestion: Codable, Identifiable, Hashable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, question, answer, pageIndex, author, created, edited, votes, deleted, markID, markText, markY
+        case id, question, answer, pageIndex, author, created, edited, votes, deleted, markID, markText, markY,
+             kind, reason, topic, citation, flags, flagNote, verified, videoURL
     }
 
     init(from decoder: Decoder) throws {
@@ -388,5 +414,24 @@ struct BankQuestion: Codable, Identifiable, Hashable {
         markID = try? c.decodeIfPresent(String.self, forKey: .markID)
         markText = try? c.decodeIfPresent(String.self, forKey: .markText)
         markY = try? c.decodeIfPresent(Double.self, forKey: .markY)
+        kind = (try? c.decode(String.self, forKey: .kind)) ?? "pregunta"
+        reason = (try? c.decode(String.self, forKey: .reason)) ?? ""
+        topic = (try? c.decode(String.self, forKey: .topic)) ?? ""
+        citation = (try? c.decode(String.self, forKey: .citation)) ?? ""
+        flags = (try? c.decode(Set<String>.self, forKey: .flags)) ?? []
+        flagNote = (try? c.decode(String.self, forKey: .flagNote)) ?? ""
+        verified = (try? c.decode(Bool.self, forKey: .verified)) ?? false
+        videoURL = (try? c.decode(String.self, forKey: .videoURL)) ?? ""
     }
+}
+
+/// Algo que trajiste de NotebookLM (resumen, guía, preguntas…), guardado en el cuaderno.
+struct LMNote: Codable, Identifiable, Hashable {
+    var id = UUID().uuidString
+    var title: String
+    var text: String
+    var author: String
+    var created = Date()
+    /// Borrada (se guarda para que no reaparezca al unir con otro dispositivo).
+    var deleted = false
 }

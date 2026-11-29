@@ -48,6 +48,22 @@ enum StudyCards {
         let marks = notebook.studyMarks
         return pairCards(marks, bookDefault: notebook.subject)
             + marks.compactMap { card(from: $0, bookDefault: notebook.subject) }
+            + bankCards(notebook.bank)
+    }
+
+    /// Las preguntas del banco (y los errores) que tienen respuesta también son tarjetas.
+    static func bankCards(_ bank: [BankQuestion]) -> [Flashcard] {
+        bank.filter { !$0.deleted && !$0.answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            .map { q in
+                var back = q.answer
+                if q.isError, !q.reason.isEmpty { back += "\n\nMotivo del error: \(q.reason)" }
+                if !q.citation.isEmpty { back += "\nFuente: \(q.citation)" }
+                let topic = q.topic.isEmpty ? (q.isError ? "Mis errores" : "Banco de preguntas") : q.topic
+                return Flashcard(id: "banco-" + q.id, action: .question, topic: topic,
+                                 pageIndex: q.pageIndex ?? 0, hex: q.isError ? "#E5484D" : "#7C5CFC",
+                                 tags: q.isError ? ["Error"] : [], front: q.question,
+                                 answer: q.answer, back: back)
+            }
     }
 
     /// Acción con la que se hace la tarjeta: la del color, o la de una etiqueta
@@ -193,17 +209,24 @@ enum StudyCards {
     }
 
     /// Días seguidos estudiando (si hoy aún no estudias, cuenta hasta ayer).
-    static func streak(_ log: [String: Int], now: Date = Date()) -> Int {
+    /// Los días de guardia sin estudio no rompen la racha (tampoco suman).
+    static func streak(_ log: [String: Int], now: Date = Date(), guardDays: Set<String> = StudyPlan.guardDays) -> Int {
         let cal = Calendar.current
         var day = cal.startOfDay(for: now)
         if (log[dayKey(day)] ?? 0) == 0 {
             day = cal.date(byAdding: .day, value: -1, to: day) ?? day
         }
         var n = 0
-        while (log[dayKey(day)] ?? 0) > 0 {
-            n += 1
+        var steps = 0
+        while steps < 3650 {
+            let key = dayKey(day)
+            if (log[key] ?? 0) > 0 {
+                n += 1
+            } else if !guardDays.contains(key) {
+                break
+            }
             day = cal.date(byAdding: .day, value: -1, to: day) ?? day
-            if n > 3650 { break }
+            steps += 1
         }
         return n
     }

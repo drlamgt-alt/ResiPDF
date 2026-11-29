@@ -42,10 +42,14 @@ struct EditorView: View {
 
     private let bookName: String
     private let fileURL: URL?
+    /// Carpeta de estudio del PDF (varios PDF del mismo tema con un solo cuaderno).
+    private let studyFolder: StudyFolders.Folder?
 
     init(document: PDFFileDocument, bookName: String, fileURL: URL? = nil) {
         _document = ObservedObject(wrappedValue: document)
-        _notebook = StateObject(wrappedValue: NotebookStore(bookName: bookName, pdfURL: fileURL))
+        let folder = StudyFolders.folder(containing: fileURL)
+        studyFolder = folder
+        _notebook = StateObject(wrappedValue: NotebookStore(bookName: folder?.notebookName ?? bookName, pdfURL: fileURL))
         self.bookName = bookName
         self.fileURL = fileURL
     }
@@ -217,7 +221,9 @@ struct EditorView: View {
 
     private var notebookPanel: some View {
         NotebookView(store: notebook, editor: editor, settings: store, pdf: document.pdf,
-                     fullScreen: $notebookFull) {
+                     fullScreen: $notebookFull,
+                     source: studyFolder == nil ? "" : bookName,
+                     sourceURLs: studyFolder.map { StudyFolders.pdfs(in: $0) } ?? (fileURL.map { [$0] } ?? [])) {
             notebook.saveNow()
             showNotebook = false
             notebookFull = false

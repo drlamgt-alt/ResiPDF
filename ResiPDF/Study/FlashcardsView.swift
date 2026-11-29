@@ -24,7 +24,10 @@ final class StudySession: ObservableObject {
     @Published private(set) var missedTopics: [String: Int] = [:]
     private var requeued: Set<String> = []
 
-    init(mode: Mode, stores: [NotebookStore], subjectID: String? = nil, examSize: Int = 20) {
+    /// Se cortó el repaso por el modo guardia.
+    private(set) var cappedForGuard = false
+
+    init(mode: Mode, stores: [NotebookStore], subjectID: String? = nil, examSize: Int = 20, limit: Int? = nil) {
         self.mode = mode
         self.stores = stores
         let keep: (Flashcard) -> Bool = { subjectID == nil || $0.subjectID == subjectID }
@@ -32,6 +35,10 @@ final class StudySession: ObservableObject {
         case .review:
             queue = stores.flatMap { store in
                 store.dueCards().filter(keep).map { StudySessionItem(store: store, card: $0) }
+            }
+            if limit == nil, StudyPlan.isGuardToday, queue.count > StudyPlan.guardCap {
+                queue = Array(queue.prefix(StudyPlan.guardCap))
+                cappedForGuard = true
             }
         case .exam:
             let all = stores.flatMap { store in
@@ -43,6 +50,7 @@ final class StudySession: ObservableObject {
             }
             queue = Array(weighted.prefix(examSize)).shuffled()
         }
+        if let limit, queue.count > limit { queue = Array(queue.prefix(limit)) }
     }
 
     private func weight(_ item: StudySessionItem) -> Int {
@@ -99,13 +107,21 @@ struct FlashcardsView: View {
 
     private let subjectName: String?
 
-    init(mode: StudySession.Mode, stores: [NotebookStore], subjectID: String? = nil, startRevealed: Bool = false) {
-        _session = StateObject(wrappedValue: StudySession(mode: mode, stores: stores, subjectID: subjectID))
+    /// Título propio (ej. «Entre casos»).
+    private var customTitle: String?
+
+    init(mode: StudySession.Mode, stores: [NotebookStore], subjectID: String? = nil, startRevealed: Bool = false,
+         limit: Int? = nil, title: String? = nil) {
+        _session = StateObject(wrappedValue: StudySession(mode: mode, stores: stores, subjectID: subjectID,
+                                                          examSize: limit ?? 20, limit: limit))
+        customTitle = title
         self.startRevealed = startRevealed
         subjectName = Subjects.subject(id: subjectID)?.name
     }
 
     private var title: String {
+        if let customTitle { return customTitle }
+        if session.cappedForGuard { return "Repaso de guardia · \(StudyPlan.guardCap) tarjetas" }
         let base = session.mode == .review ? "Repaso de hoy" : "Examen de práctica"
         return subjectName.map { "\(base) · \($0)" } ?? base
     }

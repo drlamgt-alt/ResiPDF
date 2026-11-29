@@ -373,9 +373,22 @@ final class NotebookStore: ObservableObject {
     var reviewed: Set<String> { notebook?.reviewed ?? [] }
 
     /// Guarda una copia de las marcas del libro (solo si cambiaron).
-    func updateMarks(_ marks: [StudyMark]) {
-        guard let nb = notebook, nb.marks != marks else { return }
-        mutate { $0.marks = marks }
+    /// `source`: nombre del PDF (en carpetas de estudio solo se reemplazan las marcas de ese PDF).
+    func updateMarks(_ marks: [StudyMark], source: String = "") {
+        guard let nb = notebook else { return }
+        let tagged = marks.map { m -> StudyMark in
+            var m = m
+            m.source = source
+            if !source.isEmpty {
+                m.id = source + "›" + m.id
+                m.topic = m.topic.isEmpty ? source : source + " › " + m.topic
+            }
+            return m
+        }
+        let others = nb.marks.filter { $0.source != source }
+        let merged = others + tagged
+        guard merged != nb.marks else { return }
+        mutate { $0.marks = merged }
     }
 
     func toggleReviewed(_ id: String) {
@@ -421,6 +434,47 @@ final class NotebookStore: ObservableObject {
         }
     }
 
+    /// Guarda todos los campos (errores, cita, video, dato dudoso…).
+    func saveBankItem(_ q: BankQuestion) {
+        if notebook == nil, !isLoading { create() }
+        mutate { nb in
+            var item = q
+            item.edited = Date()
+            if let i = nb.bank.firstIndex(where: { $0.id == q.id }) {
+                nb.bank[i] = item
+            } else {
+                if item.votes.isEmpty { item.votes = [Author.current] }
+                nb.bank.append(item)
+            }
+        }
+    }
+
+    /// Marca o desmarca «dato dudoso» (tu voto) con una nota opcional.
+    func toggleFlag(_ id: String, note: String = "") {
+        mutate { nb in
+            guard let i = nb.bank.firstIndex(where: { $0.id == id }) else { return }
+            if nb.bank[i].flags.contains(Author.current) {
+                nb.bank[i].flags.remove(Author.current)
+            } else {
+                nb.bank[i].flags.insert(Author.current)
+                nb.bank[i].verified = false
+                if !note.isEmpty { nb.bank[i].flagNote = note }
+            }
+            nb.bank[i].edited = Date()
+        }
+    }
+
+    /// Ya se revisó contra el libro: deja de ser «dudoso».
+    func markVerified(_ id: String, citation: String) {
+        mutate { nb in
+            guard let i = nb.bank.firstIndex(where: { $0.id == id }) else { return }
+            nb.bank[i].verified = true
+            nb.bank[i].flags = []
+            if !citation.isEmpty { nb.bank[i].citation = citation }
+            nb.bank[i].edited = Date()
+        }
+    }
+
     /// Suma preguntas de un paquete o de otro dispositivo.
     func importBank(_ questions: [BankQuestion]) {
         guard !questions.isEmpty else { return }
@@ -432,6 +486,32 @@ final class NotebookStore: ObservableObject {
             guard let i = nb.bank.firstIndex(where: { $0.id == id }) else { return }
             nb.bank[i].deleted = true
             nb.bank[i].edited = Date()
+        }
+    }
+
+    // MARK: - NotebookLM
+
+    var notebookLMURL: String { notebook?.notebookLMURL ?? "" }
+    var lmNotes: [LMNote] { (notebook?.lmNotes ?? []).filter { !$0.deleted }.sorted { $0.created > $1.created } }
+
+    func setNotebookLMURL(_ url: String) {
+        if notebook == nil, !isLoading { create() }
+        let clean = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        mutate { $0.notebookLMURL = clean }
+    }
+
+    func addLMNote(title: String, text: String) {
+        if notebook == nil, !isLoading { create() }
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return }
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        mutate { $0.lmNotes.append(LMNote(title: t.isEmpty ? "Nota de NotebookLM" : t, text: body, author: Author.current)) }
+    }
+
+    func deleteLMNote(_ id: String) {
+        mutate { nb in
+            guard let i = nb.lmNotes.firstIndex(where: { $0.id == id }) else { return }
+            nb.lmNotes[i].deleted = true
         }
     }
 
