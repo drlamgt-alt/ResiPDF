@@ -178,10 +178,22 @@ enum Sources {
 /// Menú «Investigar en…» para cualquier texto marcado.
 struct SourcesMenu<Label: View>: View {
     let query: String
+    /// Preguntar a ChatGPT / Gemini / Google (la investigación queda en el anexo F).
+    var onAsk: ((ResearchEngine) -> Void)? = nil
     @ViewBuilder var label: () -> Label
 
     var body: some View {
         Menu {
+            if let onAsk {
+                Section("Preguntar (queda en el anexo F · Investigaciones)") {
+                    ForEach(ResearchEngine.allCases) { engine in
+                        Button { onAsk(engine) } label: {
+                            SwiftUI.Label(engine == .google ? "Buscar en Google" : "Preguntar a \(engine.rawValue)",
+                                          systemImage: engine.symbol)
+                        }
+                    }
+                }
+            }
             Section("Investigar «\(query.count > 40 ? String(query.prefix(40)) + "…" : query)» en") {
                 ForEach(Sources.all) { source in
                     if let url = source.url(query) {

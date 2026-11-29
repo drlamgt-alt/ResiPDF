@@ -43,6 +43,8 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
         case mask
         case eraser
         case crop
+        case shapes(UIColor)
+        case chapter
     }
 
     // Estado del trazo en curso
@@ -375,6 +377,8 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
         case .mask: return .mask
         case .eraser: return .eraser
         case .crop: return .crop
+        case .shapes: return .shapes(color)
+        case .chapter: return .chapter
         }
     }
 
@@ -398,9 +402,12 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
 
         let scale = view.scaleFactor
         switch mode {
-        case .pen(let c), .arrow(let c), .circle(let c):
+        case .pen(let c), .arrow(let c), .circle(let c), .shapes(let c):
             preview.strokeColor = c.cgColor
             preview.lineWidth = CGFloat(store.settings.penWidth) * scale
+        case .chapter:
+            preview.strokeColor = UIColor.systemIndigo.withAlphaComponent(0.6).cgColor
+            preview.lineWidth = 3
         case .mark(let preset):
             let isHighlight = preset.style == .highlight
             let alpha = isHighlight ? CGFloat(store.settings.highlightOpacity) : 1
@@ -430,7 +437,7 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
         holdWork = nil
         guard store.settings.pencilHoldPalette, stroke.tracked?.type == .pencil else { return }
         switch mode {
-        case .mark, .pen, .arrow, .circle: break
+        case .mark, .pen, .arrow, .circle, .shapes: break
         default: return
         }
         let work = DispatchWorkItem { [weak self] in self?.triggerHold() }
@@ -475,7 +482,7 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
             if hypot(end.x - startPoint.x, end.y - startPoint.y) > 3 {
                 updateMarkPreview(preset, to: end, in: view)
             }
-        case .pen:
+        case .pen, .shapes, .chapter:
             setPreview(Self.polyline(points).cgPath)
         case .arrow:
             setPreview(arrowPreview(to: end).cgPath)
@@ -512,7 +519,7 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
         // Un toque (sin arrastrar) sobre una tapa la destapa, con cualquier herramienta de marcado.
         if !moved {
             switch mode {
-            case .mark, .pen, .arrow, .circle, .mask:
+            case .mark, .pen, .arrow, .circle, .mask, .shapes:
                 removeTempMarks()
                 if !toggleMask(at: end, in: view) { editMark(at: end, in: view) }
                 return
@@ -573,6 +580,11 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
             editor.finishOneShot(store: store)
         case .note(let color):
             handleNoteTap(at: end, page: page, color: color, in: view)
+        case .shapes(let color):
+            finishShape(color: color, page: page, view: view)
+        case .chapter:
+            markChapter(on: page, moved: moved, end: end, in: view)
+            editor.finishOneShot(store: store)
         case .crop:
             guard moved else { break }
             let rect = pageRect(startPoint, end, page: page, view: view)
@@ -583,6 +595,88 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
         default:
             break
         }
+    }
+
+    // MARK: - Formas a mano alzada
+
+    /// Reconoce lo que dibujaste: línea recta (subrayar a mano), círculo/óvalo o cuadrado.
+    /// Si no se parece a ninguno, se queda como trazo libre.
+    private func finishShape(color: UIColor, page: PDFPage, view: PDFView) {
+        let pts = points
+        guard pts.count > 2, let first = pts.first, let last = pts.last else { return }
+        let xs = pts.map(\.x), ys = pts.map(\.y)
+        let box = CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+        var length: CGFloat = 0
+        for i in 1..<pts.count { length += hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y) }
+        let gap = hypot(last.x - first.x, last.y - first.y)
+        let size = max(box.width, box.height)
+        let width = CGFloat(store.settings.penWidth)
+        guard size > 6 else { return }
+
+        if gap / max(length, 1) > 0.88 {
+            // Línea: casi horizontal → horizontal (subrayado a mano); casi vertical → vertical.
+            var end = last
+            let dx = abs(last.x - first.x), dy = abs(last.y - first.y)
+            if dy < dx * 0.2 { end.y = first.y } else if dx < dy * 0.2 { end.x = first.x }
+            if let ann = makeInk(viewPoints: [first, end], page: page, view: view, color: color, width: width) {
+                add(ann, to: page, actionName: "Línea")
+            }
+        } else if gap < size * 0.35, box.width > 10, box.height > 10 {
+            // Figura cerrada: un rectángulo recorre ~2(an + al); un óvalo, ~1,57(an + al).
+            let ratio = length / (2 * (box.width + box.height))
+            let corners = Self.cornerScore(pts, box: box)
+            let isRect = ratio > 0.92 || corners > 0.55
+            let ann = PDFAnnotation(bounds: pageRect(CGPoint(x: box.minX, y: box.minY), CGPoint(x: box.maxX, y: box.maxY),
+                                                     page: page, view: view),
+                                    forType: isRect ? .square : .circle, withProperties: nil)
+            ann.color = color
+            ann.border = Self.border(width)
+            ann.userName = Author.current
+            add(ann, to: page, actionName: isRect ? "Cuadrado" : "Círculo")
+        } else if let ann = makeInk(viewPoints: pts, page: page, view: view, color: color, width: width) {
+            add(ann, to: page, actionName: "Trazo")
+        }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    /// Qué tanto pasa el trazo cerca de las 4 esquinas de su caja (1 = por todas).
+    private static func cornerScore(_ pts: [CGPoint], box: CGRect) -> CGFloat {
+        let corners = [CGPoint(x: box.minX, y: box.minY), CGPoint(x: box.maxX, y: box.minY),
+                       CGPoint(x: box.minX, y: box.maxY), CGPoint(x: box.maxX, y: box.maxY)]
+        let tol = max(box.width, box.height) * 0.14
+        let hit = corners.filter { c in pts.contains { hypot($0.x - c.x, $0.y - c.y) < tol } }.count
+        return CGFloat(hit) / 4
+    }
+
+    // MARK: - Capítulos
+
+    /// Toque: el renglón tocado es el título. Pasar el Pencil por encima: lo marcado es el título.
+    private func markChapter(on page: PDFPage, moved: Bool, end: CGPoint, in view: PDFView) {
+        guard let doc = view.document else { return }
+        let a = view.convert(startPoint, to: page)
+        let b = view.convert(end, to: page)
+        var title = ""
+        var y = Double(max(a.y, b.y))
+        if moved, let sel = page.selection(from: textPoint(a, on: page), to: textPoint(b, on: page)),
+           let s = sel.string, !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            title = s
+            y = Double(sel.bounds(for: page).maxY)
+        } else if let line = page.selectionForLine(at: textPoint(moved ? a : b, on: page)), let s = line.string {
+            title = s
+            y = Double(line.bounds(for: page).maxY)
+        }
+        title = title.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        if title.count > 90 { title = String(title.prefix(90)) }
+        editor.onChapter?(doc.index(for: page), y + 2, title)
+    }
+
+    /// Punto con texto más cercano: si tocaste justo debajo de las letras (subrayando), sube un poco.
+    private func textPoint(_ p: CGPoint, on page: PDFPage) -> CGPoint {
+        for dy: CGFloat in [0, 3, 6, 9, 12] {
+            let q = CGPoint(x: p.x, y: p.y + dy)
+            if let w = page.selectionForWord(at: q), w.bounds(for: page).insetBy(dx: -1, dy: -1).contains(q) { return q }
+        }
+        return p
     }
 
     private func cancel() {
@@ -620,8 +714,12 @@ final class AnnotationController: NSObject, UIGestureRecognizerDelegate, UIPenci
     private func updateMarkPreview(_ preset: MarkPreset, to end: CGPoint, in view: PDFView) {
         guard let page = startPage else { return }
         removeTempMarks()
-        let a = view.convert(startPoint, to: page)
-        let b = view.convert(end, to: page)
+        // Más fácil de marcar: si el trazo va por debajo de las letras (subrayando), toma el renglón de arriba.
+        let a = textPoint(view.convert(startPoint, to: page), on: page)
+        var b = textPoint(view.convert(end, to: page), on: page)
+        // Si el trazo es casi horizontal, se queda en el renglón donde empezaste (no salta al de abajo).
+        let lineHeight = page.selectionForWord(at: a)?.bounds(for: page).height ?? 12
+        if abs(b.y - a.y) < max(9, lineHeight * 0.9) { b.y = a.y }
 
         if let selection = page.selection(from: a, to: b),
            let text = Self.snapToWords(selection, from: a, to: b, on: page).string,

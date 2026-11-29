@@ -12,6 +12,8 @@ struct BookRecord: Codable, Identifiable, Hashable {
     var opened: Date = Date()
     /// true si elegiste tú la portada (no se reemplaza por la primera página).
     var customCover = false
+    /// Ruta dentro de tu carpeta de iCloud (BISTURÍ): así se encuentra en todos tus dispositivos.
+    var relativePath: String?
 
     var id: String { name }
     var progress: Double { pageCount > 1 ? Double(lastPage + 1) / Double(pageCount) : 0 }
@@ -40,6 +42,63 @@ final class BookShelf: ObservableObject {
            let list = try? JSONDecoder().decode([BookRecord].self, from: data) {
             books = list
         }
+        mergeFromSync()
+    }
+
+    // MARK: - Sincronizar «Seguir leyendo» entre dispositivos (iCloud)
+
+    /// Copia de la estantería en tu carpeta de iCloud (sin los enlaces, que son de cada dispositivo).
+    private var syncURL: URL? {
+        SyncFolder.shared.isConnected ? SyncFolder.shared.root.appendingPathComponent("estanteria.json") : nil
+    }
+
+    /// Trae lo que leíste en tus otros dispositivos: libros nuevos y la página donde quedaste.
+    func mergeFromSync() {
+        guard let url = syncURL else { return }
+        // Se lee en segundo plano: si iCloud aún lo está bajando, no se traba la pantalla.
+        io.async { [weak self] in
+            guard let data = CoordinatedFile.read(url),
+                  let remote = try? JSONDecoder().decode([BookRecord].self, from: data) else { return }
+            DispatchQueue.main.async { self?.apply(remote) }
+        }
+    }
+
+    private func apply(_ remote: [BookRecord]) {
+        var list = books
+        var changed = false
+        for r in remote {
+            if let i = list.firstIndex(where: { $0.name == r.name }) {
+                if r.opened > list[i].opened.addingTimeInterval(1) {
+                    list[i].opened = r.opened
+                    list[i].lastPage = r.lastPage
+                    if list[i].pageCount == 0 { list[i].pageCount = r.pageCount }
+                    changed = true
+                }
+                if list[i].relativePath == nil, r.relativePath != nil {
+                    list[i].relativePath = r.relativePath
+                    changed = true
+                }
+            } else {
+                var r = r
+                r.bookmark = nil
+                list.append(r)
+                changed = true
+            }
+        }
+        guard changed else { return }
+        books = Array(list.sorted { $0.opened > $1.opened }.prefix(60))
+        let local = books
+        let index = indexURL
+        io.async { try? JSONEncoder().encode(local).write(to: index, options: .atomic) }
+    }
+
+    /// Ruta de un archivo dentro de la carpeta de sincronización (nil si está fuera).
+    static func relativePath(of url: URL) -> String? {
+        guard SyncFolder.shared.isConnected else { return nil }
+        let root = SyncFolder.shared.root.standardizedFileURL.resolvingSymlinksInPath().path
+        let path = url.standardizedFileURL.resolvingSymlinksInPath().path
+        guard path.hasPrefix(root + "/") else { return nil }
+        return String(path.dropFirst(root.count + 1))
     }
 
     private var indexURL: URL { folder.appendingPathComponent("libros.json") }
@@ -56,7 +115,13 @@ final class BookShelf: ObservableObject {
         var rec = record(name) ?? BookRecord(name: name)
         rec.opened = Date()
         rec.pageCount = pdf.pageCount
-        if let url, let mark = try? url.bookmarkData() { rec.bookmark = mark }
+        if let url {
+            // El enlace solo se puede crear con permiso de acceso al archivo (Archivos / iCloud Drive).
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            if let mark = try? url.bookmarkData() { rec.bookmark = mark }
+            if let rel = Self.relativePath(of: url) { rec.relativePath = rel }
+        }
         upsert(rec)
         if !rec.customCover, covers.object(forKey: name as NSString) == nil,
            !FileManager.default.fileExists(atPath: coverURL(name).path),
@@ -90,17 +155,69 @@ final class BookShelf: ObservableObject {
         saveWork?.cancel()
         let snapshot = books
         let url = indexURL
+        let shared = syncURL
         let work = DispatchWorkItem { [io] in
-            io.async { try? JSONEncoder().encode(snapshot).write(to: url, options: .atomic) }
+            io.async {
+                try? JSONEncoder().encode(snapshot).write(to: url, options: .atomic)
+                // En iCloud va sin enlaces (son de cada dispositivo), con la página donde quedaste.
+                if let shared {
+                    let light = snapshot.map { r -> BookRecord in var r = r; r.bookmark = nil; return r }
+                    if let data = try? JSONEncoder().encode(light) { try? CoordinatedFile.write(data, to: shared) }
+                }
+            }
         }
         saveWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
     }
 
+    /// Dónde está el libro: su enlace; si falló (se movió, o lo abriste en otro dispositivo),
+    /// su ruta en la carpeta de iCloud; y si no, se busca por nombre en esa carpeta.
     func resolve(_ rec: BookRecord) -> URL? {
-        guard let mark = rec.bookmark else { return nil }
-        var stale = false
-        return try? URL(resolvingBookmarkData: mark, bookmarkDataIsStale: &stale)
+        if let mark = rec.bookmark {
+            var stale = false
+            if let url = try? URL(resolvingBookmarkData: mark, bookmarkDataIsStale: &stale) {
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                if Self.existsOrInCloud(url) {
+                    if stale, let fresh = try? url.bookmarkData(), let i = books.firstIndex(where: { $0.name == rec.name }) {
+                        books[i].bookmark = fresh
+                        scheduleSave()
+                    }
+                    return url
+                }
+            }
+        }
+        if SyncFolder.shared.isConnected, let rel = rec.relativePath {
+            let url = SyncFolder.shared.root.appendingPathComponent(rel)
+            if Self.existsOrInCloud(url) { return url }
+        }
+        return findInSyncFolder(named: rec.name)
+    }
+
+    /// true si el archivo está, o está en iCloud aunque aún no se haya descargado.
+    static func existsOrInCloud(_ url: URL) -> Bool {
+        if FileManager.default.fileExists(atPath: url.path) { return true }
+        let placeholder = url.deletingLastPathComponent().appendingPathComponent("." + url.lastPathComponent + ".icloud")
+        return FileManager.default.fileExists(atPath: placeholder.path)
+    }
+
+    /// Busca «nombre.pdf» en tu carpeta de iCloud (hasta 4 niveles), aunque no esté descargado.
+    func findInSyncFolder(named name: String) -> URL? {
+        guard SyncFolder.shared.isConnected else { return nil }
+        let target = (name + ".pdf").lowercased()
+        let placeholder = ("." + name + ".pdf.icloud").lowercased()
+        let root = SyncFolder.shared.root
+        guard let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil, options: []) else { return nil }
+        for case let url as URL in walker {
+            if walker.level > 4 { walker.skipDescendants(); continue }
+            let file = url.lastPathComponent.lowercased()
+            if file == "cuadernos" || file == "plantillas" { walker.skipDescendants(); continue }
+            if file == target { return url }
+            if file == placeholder {
+                return url.deletingLastPathComponent().appendingPathComponent(name + ".pdf")
+            }
+        }
+        return nil
     }
 
     // MARK: - Portadas
@@ -162,14 +279,22 @@ final class BookShelf: ObservableObject {
         let root = SyncFolder.shared.root
         let fm = FileManager.default
         var found: [URL] = []
-        let first = (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey],
-                                                 options: [.skipsHiddenFiles])) ?? []
+        // Los PDF que aún no bajan de iCloud aparecen como «.Nombre.pdf.icloud»: también cuentan.
+        func pdf(_ url: URL) -> URL? {
+            let name = url.lastPathComponent
+            if name.hasPrefix("."), name.lowercased().hasSuffix(".pdf.icloud") {
+                return url.deletingLastPathComponent().appendingPathComponent(String(name.dropFirst().dropLast(7)))
+            }
+            if name.hasPrefix(".") { return nil }
+            return url.pathExtension.lowercased() == "pdf" ? url : nil
+        }
+        let first = (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: [])) ?? []
         for url in first {
-            if url.pathExtension.lowercased() == "pdf" { found.append(url) }
-            else if url.hasDirectoryPath, !["Cuadernos", "Plantillas"].contains(url.lastPathComponent) {
-                let inner = (try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil,
-                                                         options: [.skipsHiddenFiles])) ?? []
-                found += inner.filter { $0.pathExtension.lowercased() == "pdf" }
+            if let p = pdf(url) { found.append(p) }
+            else if url.hasDirectoryPath, !url.lastPathComponent.hasPrefix("."),
+                    !["Cuadernos", "Plantillas", StudyFolders.folderName].contains(url.lastPathComponent) {
+                let inner = (try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: [])) ?? []
+                found += inner.compactMap(pdf)
             }
             if found.count > 200 { break }
         }

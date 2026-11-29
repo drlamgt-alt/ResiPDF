@@ -181,6 +181,18 @@ struct StudyMark: Codable, Hashable, Identifiable {
     var author: String = ""
     /// PDF de donde viene (en una carpeta de estudio hay varios). Vacío = el libro del cuaderno.
     var source: String = ""
+    /// Capítulo (el que marcaste con el botón «Capítulo» o, si no hay, el del índice del PDF).
+    var chapter: String = ""
+
+    /// Nombre del capítulo para agrupar (el marcado a mano o el del índice).
+    var chapterName: String {
+        if !chapter.isEmpty { return chapter }
+        return topic.components(separatedBy: " › ").first ?? topic
+    }
+    /// Clave del capítulo para elegir qué estudiar (incluye el PDF en las carpetas de estudio).
+    var chapterKey: String { StudyScope.chapterKey(source: source, chapter: chapterName) }
+    /// Subrayado (el concepto) o resaltado (la pregunta).
+    var isUnderline: Bool { kind.lowercased().contains("underline") || kind.lowercased().contains("subray") }
 
     var color: UIColor { UIColor(hex: hex) }
     var displayText: String { text.isEmpty ? "(\(kind.lowercased()))" : text }
@@ -188,7 +200,7 @@ struct StudyMark: Codable, Hashable, Identifiable {
 
 extension StudyMark {
     enum CodingKeys: String, CodingKey {
-        case id, pageIndex, action, group, kind, text, hex, tags, topic, context, y, author, source
+        case id, pageIndex, action, group, kind, text, hex, tags, topic, context, y, author, source, chapter
     }
 
     /// Tolerante: las marcas guardadas por versiones anteriores siguen leyéndose.
@@ -207,6 +219,7 @@ extension StudyMark {
         y = try c.decodeIfPresent(Double.self, forKey: .y) ?? 0
         author = (try? c.decodeIfPresent(String.self, forKey: .author)) ?? ""
         source = (try? c.decodeIfPresent(String.self, forKey: .source)) ?? ""
+        chapter = (try? c.decodeIfPresent(String.self, forKey: .chapter)) ?? ""
     }
 }
 
@@ -258,6 +271,12 @@ struct Notebook: Codable {
     var occlusions: [OcclusionImage] = []
     /// Videos anclados a una marca (id de la marca → enlace).
     var markVideos: [String: String] = [:]
+    /// Inicios de capítulo que marcaste en el libro (botón «Capítulo»).
+    var chapters: [ChapterMark] = []
+    /// Investigaciones (F): lo que preguntaste a ChatGPT, Gemini o Google y su respuesta.
+    var research: [ResearchNote] = []
+    /// Qué estudiar: vacío = todo; si no, los capítulos o PDF elegidos (claves de `StudyScope`).
+    var studyScope: [String] = []
 
     /// Tamaño lógico de cada hoja (proporción A4). Es igual en iPad mini y Pro,
     /// así los trazos se ven idénticos en todos los dispositivos.
@@ -274,7 +293,8 @@ struct Notebook: Codable {
 
     enum CodingKeys: String, CodingKey {
         case bookTitle, pages, figures, marks, reviewed, cards, studyLog, subject, coverHex, created, modified,
-             deletedPages, deletedFigures, bank, notebookLMURL, lmNotes, trash, occlusions, markVideos
+             deletedPages, deletedFigures, bank, notebookLMURL, lmNotes, trash, occlusions, markVideos,
+             chapters, research, studyScope
     }
 
     /// Tolerante: los cuadernos guardados con versiones anteriores siguen abriéndose.
@@ -299,17 +319,39 @@ struct Notebook: Codable {
         trash = (try? c.decodeIfPresent([TrashedPage].self, forKey: .trash)) ?? []
         occlusions = (try? c.decodeIfPresent([OcclusionImage].self, forKey: .occlusions)) ?? []
         markVideos = (try? c.decodeIfPresent([String: String].self, forKey: .markVideos)) ?? [:]
+        chapters = (try? c.decodeIfPresent([ChapterMark].self, forKey: .chapters)) ?? []
+        research = (try? c.decodeIfPresent([ResearchNote].self, forKey: .research)) ?? []
+        studyScope = (try? c.decodeIfPresent([String].self, forKey: .studyScope)) ?? []
     }
 
-    /// Marcas que van a la guía de estudio (sin sellos ni comentarios sueltos).
-    var studyMarks: [StudyMark] {
+    /// Todas las marcas de estudio (sin sellos ni comentarios sueltos), sin importar el alcance.
+    var allStudyMarks: [StudyMark] {
         marks.filter { $0.action != nil && $0.action != ReviewAction.none && !$0.group.hasPrefix("Sello") }
+    }
+
+    /// Marcas que van a la guía, materias y tarjetas: solo las de los capítulos o PDF elegidos.
+    var studyMarks: [StudyMark] {
+        let all = allStudyMarks
+        guard !studyScope.isEmpty else { return all }
+        let scope = Set(studyScope)
+        return all.filter { StudyScope.contains(scope, $0) }
+    }
+
+    /// Capítulos marcados que siguen vivos, en el orden del libro.
+    var liveChapters: [ChapterMark] {
+        chapters.filter { !$0.deleted }
+            .sorted { ($0.source, $0.pageIndex, -$0.y) < ($1.source, $1.pageIndex, -$1.y) }
+    }
+
+    /// Capítulo al que pertenece un punto del libro (el último que empieza antes).
+    func chapter(source: String, page: Int, y: Double) -> ChapterMark? {
+        liveChapters.last { $0.source == source && ($0.pageIndex < page || ($0.pageIndex == page && $0.y >= y - 4)) }
     }
 }
 
 /// Anexos que se llenan solos con las marcas del libro.
 enum AnnexKind: String, CaseIterable, Identifiable {
-    case questions, memorize, figures, doubts, ideas
+    case questions, memorize, figures, doubts, searchMore, investigations
 
     var id: String { rawValue }
 
@@ -319,7 +361,8 @@ enum AnnexKind: String, CaseIterable, Identifiable {
         case .memorize: return "B"
         case .figures: return "C"
         case .doubts: return "D"
-        case .ideas: return "E"
+        case .searchMore: return "E"
+        case .investigations: return "F"
         }
     }
 
@@ -328,8 +371,9 @@ enum AnnexKind: String, CaseIterable, Identifiable {
         case .questions: return "Preguntas de examen"
         case .memorize: return "Para memorizar"
         case .figures: return "Figuras"
-        case .doubts: return "Dudas"
-        case .ideas: return "Ideas principales"
+        case .doubts: return "No entendí"
+        case .searchMore: return "Buscar más"
+        case .investigations: return "Investigaciones"
         }
     }
 
@@ -338,8 +382,9 @@ enum AnnexKind: String, CaseIterable, Identifiable {
         case .questions: return "Preguntas"
         case .memorize: return "Memorizar"
         case .figures: return "Figuras"
-        case .doubts: return "Dudas"
-        case .ideas: return "Ideas"
+        case .doubts: return "No entendí"
+        case .searchMore: return "Buscar más"
+        case .investigations: return "Investigaciones"
         }
     }
 
@@ -349,18 +394,19 @@ enum AnnexKind: String, CaseIterable, Identifiable {
         case .memorize: return "brain.head.profile"
         case .figures: return "photo.on.rectangle"
         case .doubts: return "exclamationmark.bubble"
-        case .ideas: return "lightbulb"
+        case .searchMore: return "magnifyingglass"
+        case .investigations: return "sparkle.magnifyingglass"
         }
     }
 
-    /// Acción de repaso cuyas marcas alimentan este anexo.
+    /// Acción de repaso cuyo color identifica este anexo (para el punto de color del botón).
     var action: ReviewAction? {
         switch self {
         case .questions: return .question
         case .memorize: return .memorize
-        case .figures: return nil
+        case .figures, .investigations: return nil
         case .doubts: return .doubt
-        case .ideas: return .summary
+        case .searchMore: return .research
         }
     }
 }
@@ -446,6 +492,44 @@ struct LMNote: Codable, Identifiable, Hashable {
     var created = Date()
     /// Borrada (se guarda para que no reaparezca al unir con otro dispositivo).
     var deleted = false
+}
+
+/// Inicio de un capítulo, marcado a mano en el libro.
+struct ChapterMark: Codable, Identifiable, Hashable {
+    var id = UUID().uuidString
+    var title: String
+    /// PDF (en carpetas de estudio). Vacío = el libro del cuaderno.
+    var source: String = ""
+    var pageIndex: Int
+    /// Altura del título en la página (coordenadas PDF, mayor = más arriba).
+    var y: Double
+    var created = Date()
+    var edited = Date()
+    var deleted = false
+}
+
+/// Una investigación (anexo F): qué buscaste, dónde y qué respondió.
+struct ResearchNote: Codable, Identifiable, Hashable {
+    var id = UUID().uuidString
+    var term: String
+    var answer: String = ""
+    /// ChatGPT, Gemini, Google…
+    var engine: String = ""
+    var pageIndex: Int?
+    var source: String = ""
+    var created = Date()
+    var edited = Date()
+    var deleted = false
+}
+
+/// Qué parte del libro estudiar: todo, PDF completos o capítulos sueltos.
+enum StudyScope {
+    static func chapterKey(source: String, chapter: String) -> String { "cap:" + source + "|" + chapter }
+    static func pdfKey(_ source: String) -> String { "pdf:" + source }
+
+    static func contains(_ scope: Set<String>, _ m: StudyMark) -> Bool {
+        scope.contains(m.chapterKey) || scope.contains(pdfKey(m.source))
+    }
 }
 
 /// Hoja en la papelera (30 días).

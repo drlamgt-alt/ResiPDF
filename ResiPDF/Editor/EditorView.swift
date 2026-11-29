@@ -38,6 +38,9 @@ struct EditorView: View {
     @State private var showNotebook = false
     @State private var notebookFull = false
     @State private var showNotebookPrompt = false
+    // Capítulo nuevo (herramienta «Capítulo»)
+    @State private var pendingChapter: (page: Int, y: Double)?
+    @State private var chapterTitle = ""
     @State private var promptIsAutomatic = false
 
     private let bookName: String
@@ -127,6 +130,25 @@ struct EditorView: View {
         .sheet(item: $editor.noteRequest) { request in
             NoteEditorSheet(request: request)
         }
+        .alert("Nuevo capítulo", isPresented: Binding(get: { pendingChapter != nil },
+                                                      set: { if !$0 { pendingChapter = nil } })) {
+            TextField("Nombre del capítulo", text: $chapterTitle)
+            Button("Guardar") {
+                if let c = pendingChapter {
+                    if notebook.notebook == nil, !notebook.exists { notebook.create() }
+                    notebook.addChapter(title: chapterTitle, source: studyFolder == nil ? "" : bookName,
+                                        pageIndex: c.page, y: c.y)
+                    notebook.saveNow()
+                    // Vuelve a acomodar las marcas por capítulo.
+                    editor.annotationsVersion += 1
+                    editor.showToast("Capítulo «\(chapterTitle.isEmpty ? "p. \(c.page + 1)" : chapterTitle)» desde la p. \(c.page + 1)")
+                }
+                pendingChapter = nil
+            }
+            Button("Cancelar", role: .cancel) { pendingChapter = nil }
+        } message: {
+            Text("Desde aquí hasta el siguiente capítulo, tus marcas se agrupan con este nombre en la guía, las materias y las tarjetas.")
+        }
         .alert("Ir a la página", isPresented: $showGoToPage) {
             TextField("Número de página", text: $goToPageText)
                 .keyboardType(.numberPad)
@@ -150,6 +172,20 @@ struct EditorView: View {
             // Al abrir un PDF ya queda listo el primer color: Pencil marca, dedo navega.
             if editor.tool == .navigate { editor.selectFirstPreset(store: store) }
             editor.onFigure = { image, pageIndex in saveFigure(image, pageIndex: pageIndex) }
+            editor.onChapter = { page, y, title in
+                chapterTitle = title
+                pendingChapter = (page, y)
+            }
+            editor.onResearch = { text, engine, page, contextText in
+                if notebook.notebook == nil, !notebook.exists { notebook.create() }
+                notebook.addResearch(term: text, answer: "", engine: engine.rawValue, pageIndex: page,
+                                     source: studyFolder == nil ? "" : bookName)
+                notebook.saveNow()
+                engine.open(term: text, context: contextText)
+                editor.showToast(engine == .gemini
+                                 ? "Pregunta copiada: pégala en Gemini. La respuesta va en el anexo F · Investigaciones"
+                                 : "Guardado en el anexo F · Investigaciones (p. \(page + 1))")
+            }
             // Abierto desde Archivos: si hay versiones en conflicto (marcas sin conexión en otro
             // dispositivo), se suman sus marcas y el documento queda pendiente de guardar.
             if let url = fileURL, !ProcessInfo.processInfo.arguments.contains("-demo") {

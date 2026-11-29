@@ -206,6 +206,8 @@ struct DockView: View {
         case .tags: tagMenu(size: size)
         case .tools: toolsMenu(size: size)
         case .eraser: toolButton(.eraser, symbol: "eraser", label: "Borrador", size: size)
+        case .shapes: toolButton(.shapes, symbol: "scribble.variable", label: "Formas a mano: círculo, cuadrado o línea", size: size)
+        case .chapter: toolButton(.chapter, symbol: "bookmark", label: "Marcar inicio de capítulo", size: size)
         case .undo:
             iconButton("arrow.uturn.backward", label: "Deshacer", size: size) {
                 if undoManager?.canUndo == true { undoManager?.undo() }
@@ -381,6 +383,8 @@ struct DockView: View {
         case .mask: return "rectangle.fill.on.rectangle.fill"
         case .navigate: return "hand.point.up.left"
         case .crop: return "crop"
+        case .shapes: return "scribble.variable"
+        case .chapter: return "bookmark"
         default: return nil
         }
     }
@@ -403,6 +407,8 @@ struct DockView: View {
                     Label("Flechas", systemImage: "arrow.up.right")
                 }
                 toolItem(.circle, "Círculo", "circle")
+                toolItem(.shapes, "Formas a mano (círculo, cuadrado, línea)", "scribble.variable")
+                toolItem(.chapter, "Marcar inicio de capítulo", "bookmark")
                 toolItem(.note, "Comentario", "text.bubble")
                 toolItem(.mask, "Tapa de autoevaluación", "rectangle.fill.on.rectangle.fill")
                 toolItem(.crop, "Recortar figura al cuaderno", "crop")

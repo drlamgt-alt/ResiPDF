@@ -100,6 +100,26 @@ enum NotebookMerge {
         out.occlusions = Array(occ.values).sorted { $0.pageIndex < $1.pageIndex }
         out.markVideos = (newer.modified == local.modified ? remote : local).markVideos.merging(newer.markVideos) { _, n in n }
         out.notebookLMURL = newer.notebookLMURL ?? local.notebookLMURL ?? remote.notebookLMURL
+        // Capítulos e investigaciones: se suman; gana la edición más reciente y el borrado se respeta.
+        var chapters: [String: ChapterMark] = [:]
+        for c in local.chapters + remote.chapters {
+            if let old = chapters[c.id] {
+                var pick = c.edited > old.edited ? c : old
+                pick.deleted = c.deleted || old.deleted
+                chapters[c.id] = pick
+            } else { chapters[c.id] = c }
+        }
+        out.chapters = Array(chapters.values)
+        var research: [String: ResearchNote] = [:]
+        for r in local.research + remote.research {
+            if let old = research[r.id] {
+                var pick = r.edited > old.edited ? r : old
+                pick.deleted = r.deleted || old.deleted
+                research[r.id] = pick
+            } else { research[r.id] = r }
+        }
+        out.research = research.values.sorted { $0.created < $1.created }
+        out.studyScope = newer.studyScope
         // Las marcas del libro: las más completas (las del dispositivo que tiene el PDF al día).
         // En carpetas de estudio: las marcas de cada PDF vienen del dispositivo que lo abrió último;
         // las de PDFs que el otro no tocó se conservan.

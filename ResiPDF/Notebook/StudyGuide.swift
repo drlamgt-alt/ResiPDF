@@ -96,13 +96,14 @@ enum StudyGuide {
     }
 
     /// Agrupa por tema, en el orden del libro; dentro de cada tema, preguntas primero.
-    static func sections(_ marks: [StudyMark]) -> [Section] {
+    static func sections(_ marks: [StudyMark], key: (StudyMark) -> String = { $0.topic }) -> [Section] {
         var order: [String] = []
         var byTopic: [String: [StudyMark]] = [:]
-        let inBookOrder = marks.sorted { $0.pageIndex == $1.pageIndex ? $0.y > $1.y : $0.pageIndex < $1.pageIndex }
+        let inBookOrder = marks.sorted { ($0.source, $0.pageIndex, -$0.y) < ($1.source, $1.pageIndex, -$1.y) }
         for m in inBookOrder {
-            if byTopic[m.topic] == nil { order.append(m.topic) }
-            byTopic[m.topic, default: []].append(m)
+            let k = key(m)
+            if byTopic[k] == nil { order.append(k) }
+            byTopic[k, default: []].append(m)
         }
         return order.map { topic in
             let list = byTopic[topic] ?? []

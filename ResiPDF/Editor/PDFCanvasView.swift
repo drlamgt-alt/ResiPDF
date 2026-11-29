@@ -1,6 +1,41 @@
 import SwiftUI
 import PDFKit
 
+/// PDFView con «Preguntar a ChatGPT / Gemini / Buscar en Google» en el menú del texto seleccionado.
+final class ResiPDFView: PDFView {
+    var onResearch: ((String, ResearchEngine, Int, String) -> Void)?
+
+    private var selectedText: String? {
+        guard let t = currentSelection?.string?
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+              !t.isEmpty, t.count <= 500 else { return nil }
+        return t
+    }
+
+    private func research(_ engine: ResearchEngine) {
+        guard let text = selectedText, let sel = currentSelection else { return }
+        let page = sel.pages.first.flatMap { document?.index(for: $0) } ?? 0
+        var contextText = ""
+        if let copy = sel.copy() as? PDFSelection {
+            copy.extendForLineBoundaries()
+            contextText = copy.string?.replacingOccurrences(of: "\n", with: " ") ?? ""
+        }
+        onResearch?(text, engine, page, contextText)
+    }
+
+    override func buildMenu(with builder: UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        guard builder.system == .context, selectedText != nil else { return }
+        let items = ResearchEngine.allCases.map { engine in
+            UIAction(title: engine == .google ? "Buscar en Google" : "Preguntar a \(engine.rawValue)",
+                     image: UIImage(systemName: engine.symbol)) { [weak self] _ in self?.research(engine) }
+        }
+        builder.insertChild(UIMenu(title: "Investigar", image: UIImage(systemName: "sparkle.magnifyingglass"),
+                                   options: .displayInline, children: items), atStartOfMenu: .root)
+    }
+}
+
 /// Envuelve PDFView (UIKit) para SwiftUI.
 struct PDFCanvasView: UIViewRepresentable {
     let document: PDFDocument
@@ -13,7 +48,10 @@ struct PDFCanvasView: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> PDFView {
-        let view = PDFView()
+        let view = ResiPDFView()
+        view.onResearch = { [weak editor] text, engine, page, contextText in
+            editor?.onResearch?(text, engine, page, contextText)
+        }
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
         view.autoScales = true

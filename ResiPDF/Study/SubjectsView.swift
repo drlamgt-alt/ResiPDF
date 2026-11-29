@@ -32,7 +32,7 @@ struct SubjectsView: View {
         let order = Subjects.all + [Subjects.general]
         return order.compactMap { s in
             guard let list = by[s.id], !list.isEmpty else { return nil }
-            let sorted = list.sorted { $0.pageIndex == $1.pageIndex ? $0.y > $1.y : $0.pageIndex < $1.pageIndex }
+            let sorted = list.sorted { ($0.source, $0.pageIndex, -$0.y) < ($1.source, $1.pageIndex, -$1.y) }
             return SubjectGroup(subject: s, marks: sorted)
         }
     }
@@ -72,9 +72,10 @@ struct SubjectsView: View {
                 .kerning(1)
                 .foregroundStyle(.secondary)
             Text(store.bookName).font(.title2.weight(.bold))
-            Text("Tus marcas separadas por materia, con lo más importante de cada una, preguntas guía para repasar en voz alta y dónde investigar más.")
+            Text("Tus marcas separadas por materia y, dentro de cada una, por capítulo (y por PDF en las carpetas de estudio), con lo más importante, preguntas guía y dónde investigar más.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+            StudyScopeButton(store: store)
             Menu {
                 Button { store.setSubject(nil) } label: {
                     Label("Automática (según cada tema)", systemImage: store.subjectID == nil ? "checkmark" : "wand.and.stars")
@@ -160,7 +161,17 @@ struct SubjectsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             Divider()
-            ForEach(shown) { mark in
+            // Dentro de cada materia, agrupado por PDF (carpetas de estudio) y por capítulo.
+            ForEach(Array(shown.enumerated()), id: \.element.id) { i, mark in
+                let header = chapterHeader(mark)
+                if i == 0 || chapterHeader(shown[i - 1]) != header {
+                    Text(header)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(subject.color)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 12)
+                        .padding(.bottom, 2)
+                }
                 markRow(mark, subject: subject)
                 Divider().padding(.leading, 16)
             }
@@ -182,6 +193,12 @@ struct SubjectsView: View {
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
     }
 
+    /// «PDF › Capítulo» (o solo el capítulo si el cuaderno es de un libro).
+    private func chapterHeader(_ m: StudyMark) -> String {
+        let ch = m.chapterName.isEmpty ? "Sin capítulo" : m.chapterName
+        return m.source.isEmpty ? ch.uppercased() : (m.source + " › " + ch).uppercased()
+    }
+
     private func markRow(_ mark: StudyMark, subject: Subject) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
@@ -192,7 +209,11 @@ struct SubjectsView: View {
                     .font(mark.action == .question ? .body.weight(.medium) : .body)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
-                SourcesMenu(query: mark.text.isEmpty ? mark.topic : mark.text) {
+                SourcesMenu(query: mark.text.isEmpty ? mark.topic : mark.text, onAsk: { engine in
+                    store.addResearch(term: mark.text, answer: "", engine: engine.rawValue,
+                                      pageIndex: mark.pageIndex, source: mark.source)
+                    engine.open(term: mark.text, context: mark.context)
+                }) {
                     Image(systemName: "magnifyingglass")
                         .font(.subheadline.weight(.semibold))
                         .frame(width: 30, height: 30)

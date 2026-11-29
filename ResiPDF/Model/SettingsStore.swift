@@ -144,14 +144,16 @@ enum WritingHand: String, Codable, CaseIterable, Identifiable {
 
 /// Herramientas del dock (además de los colores). Se eligen, se quitan y se ordenan en Preferencias.
 enum DockTool: String, Codable, CaseIterable, Identifiable {
-    case mode, tags, tools, eraser, undo, redo
+    case mode, tags, tools, shapes, chapter, eraser, undo, redo
     var id: String { rawValue }
-    static let defaultOrder: [DockTool] = [.mode, .tags, .tools, .eraser, .undo, .redo]
+    static let defaultOrder: [DockTool] = [.mode, .tags, .shapes, .chapter, .tools, .eraser, .undo, .redo]
     var label: String {
         switch self {
         case .mode: return "Solo resaltar / solo subrayar"
         case .tags: return "Etiquetas"
         case .tools: return "Herramientas (flechas, íconos, notas…)"
+        case .shapes: return "Formas a mano (círculo, cuadrado, línea)"
+        case .chapter: return "Marcar inicio de capítulo"
         case .eraser: return "Borrador"
         case .undo: return "Deshacer"
         case .redo: return "Rehacer"
@@ -162,6 +164,8 @@ enum DockTool: String, Codable, CaseIterable, Identifiable {
         case .mode: return "highlighter"
         case .tags: return "tag"
         case .tools: return "ellipsis.circle"
+        case .shapes: return "scribble.variable"
+        case .chapter: return "bookmark"
         case .eraser: return "eraser"
         case .undo: return "arrow.uturn.backward"
         case .redo: return "arrow.uturn.forward"
@@ -203,6 +207,8 @@ struct AppSettings: Codable, Equatable {
     var pencilHoldPalette: Bool = true
     /// Herramientas visibles en el dock, en orden (las que faltan están ocultas).
     var dockTools: [DockTool] = DockTool.defaultOrder
+    /// Versión de la lista del dock (para añadir herramientas nuevas una sola vez).
+    var dockToolsVersion = 2
 
     init() {
         activeProfileID = profiles.first?.id
@@ -258,7 +264,7 @@ struct AppSettings: Codable, Equatable {
         case profiles, activeProfileID, dockEdge, dockOffset, buttonSize, highlightOpacity, penWidth,
              fingerDrawing, doubleTap, squeeze, pencilHover, springLoaded, autoReturn, twoFingerUndo,
              stamps, currentStamp, tags, autoTagBar, readingMode, fingerRing, quickRecolor, pageTone, appearance,
-             writingHand, pencilHoldPalette, arrowKind, dockTools
+             writingHand, pencilHoldPalette, arrowKind, dockTools, dockToolsVersion
     }
 
     init(from decoder: Decoder) throws {
@@ -296,6 +302,13 @@ struct AppSettings: Codable, Equatable {
         writingHand = value(.writingHand, d.writingHand)
         pencilHoldPalette = value(.pencilHoldPalette, d.pencilHoldPalette)
         dockTools = value(.dockTools, d.dockTools)
+        // Herramientas nuevas (formas y capítulo): aparecen una vez; si las quitas, no vuelven.
+        dockToolsVersion = value(.dockToolsVersion, 1)
+        if dockToolsVersion < 2 {
+            let at = (dockTools.firstIndex(of: .tools) ?? dockTools.count)
+            for t in [DockTool.chapter, .shapes] where !dockTools.contains(t) { dockTools.insert(t, at: at) }
+            dockToolsVersion = 2
+        }
         if profiles.isEmpty { profiles = d.profiles }
         // Las 5 configuraciones nuevas sustituyen a los patrones antiguos (una sola vez).
         PresetProfile.migrate(&profiles, active: &activeProfileID)

@@ -32,6 +32,20 @@ enum BookOpener {
                                    base: MarkKeys(PDFMarksMerge.keys(of: pdf))))
     }
 
+    /// Un PDF que está fuera de iCloud Drive (En mi iPad, Descargas…) se copia a tu carpeta de iCloud
+    /// (BISTURÍ › Libros): así aparece y se abre en «Seguir leyendo» de todos tus dispositivos.
+    static func copyIntoSyncIfNeeded(_ url: URL) -> URL {
+        let sync = SyncFolder.shared
+        guard sync.isICloud, sync.url != nil, BookShelf.relativePath(of: url) == nil,
+              !url.path.contains("Mobile Documents") else { return url }
+        let dest = sync.root.appendingPathComponent("Libros", isDirectory: true).appendingPathComponent(url.lastPathComponent)
+        if FileManager.default.fileExists(atPath: dest.path) { return dest }
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        guard let data = CoordinatedFile.read(url), (try? CoordinatedFile.write(data, to: dest)) != nil else { return url }
+        return dest
+    }
+
     @discardableResult
     static func save(_ book: OpenedBook) -> BookError? {
         guard let url = book.url else { return nil }

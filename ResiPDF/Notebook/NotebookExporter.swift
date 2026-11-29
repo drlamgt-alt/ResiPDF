@@ -197,6 +197,16 @@ enum NotebookExporter {
             }
             out += "\n"
         }
+        let research = nb.research.filter { !$0.deleted }
+        if !research.isEmpty {
+            out += "## Anexo F · Investigaciones\n\n"
+            for r in research {
+                let page = r.pageIndex.map { " _(p. \($0 + 1))_" } ?? ""
+                out += "- **\(r.term)**\(page) — \(r.engine)\n"
+                if !r.answer.isEmpty { out += "  \(r.answer.replacingOccurrences(of: "\n", with: "\n  "))\n" }
+            }
+            out += "\n"
+        }
         if !nb.figures.isEmpty {
             out += "## Anexo C · Figuras\n\n"
             for f in nb.figures { out += "- \(f.caption)\n" }

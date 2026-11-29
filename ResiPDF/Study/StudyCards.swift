@@ -48,7 +48,8 @@ enum StudyCards {
     // MARK: - Crear tarjetas
 
     /// Acciones que se convierten en tarjeta (las dudas y los sellos no).
-    static let cardActions: Set<ReviewAction> = [.question, .memorize, .summary, .connect]
+    /// Todos los colores, excepto «No entendí».
+    static let cardActions: Set<ReviewAction> = [.question, .memorize, .summary, .connect, .research]
 
     static func cards(for notebook: Notebook) -> [Flashcard] {
         let marks = notebook.studyMarks
@@ -95,8 +96,8 @@ enum StudyCards {
         return fromTags.first { cardActions.contains($0) }
     }
 
-    /// Tarjetas «concepto → idea»: lo SUBRAYADO es el concepto y lo RESALTADO cerca es la idea.
-    /// Frente: el concepto. Respuesta: la idea resaltada justo después (misma página, más abajo).
+    /// Tarjetas «pregunta → concepto»: lo RESALTADO es la pregunta y lo SUBRAYADO cerca es el concepto.
+    /// Frente: lo resaltado. Respuesta: el concepto subrayado más cercano (misma página).
     static func pairCards(_ marks: [StudyMark], bookDefault: String? = nil) -> [Flashcard] {
         let byPage = Dictionary(grouping: marks, by: \.pageIndex)
         var out: [Flashcard] = []
@@ -111,10 +112,10 @@ enum StudyCards {
                 var answer = idea.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 if answer.count > 420 { answer = String(answer.prefix(420)) + "…" }
                 out.append(Flashcard(id: "par-" + concept.id, action: .question, topic: concept.topic,
-                                     pageIndex: concept.pageIndex, hex: concept.hex,
+                                     pageIndex: concept.pageIndex, hex: idea.hex,
                                      tags: Array(Set(concept.tags + idea.tags)).sorted(),
-                                     front: "Concepto: «\(term)»\n¿Cuál es la idea clave?",
-                                     answer: answer,
+                                     front: "«\(answer)»\n¿A qué concepto corresponde?",
+                                     answer: term,
                                      back: idea.context.isEmpty ? answer : idea.context,
                                      subjectID: Subjects.classify(concept, bookDefault: bookDefault).id))
             }

@@ -67,6 +67,8 @@ final class NotebookStore: ObservableObject {
     }
 
     /// true si este cuaderno se comparte con un grupo.
+    /// Cuaderno de una carpeta de estudio (varios PDF).
+    var isFolder: Bool { bookName.hasPrefix(StudyFolders.notebookPrefix) }
     var isShared: Bool { groupRoot != nil || StudyGroups.shared.existingNotebookFolder(named: Self.safeName(bookName)) != nil }
     private var fileURL: URL { folder.appendingPathComponent("cuaderno.json") }
     private var figuresFolder: URL { folder.appendingPathComponent("figuras", isDirectory: true) }
@@ -407,6 +409,14 @@ final class NotebookStore: ObservableObject {
         let tagged = marks.map { m -> StudyMark in
             var m = m
             m.source = source
+            // Capítulo marcado a mano: manda sobre el índice del PDF.
+            if let ch = nb.chapter(source: source, page: m.pageIndex, y: m.y) {
+                m.chapter = ch.title
+                m.topic = ch.title
+            } else {
+                // Sin capítulos marcados: el capítulo del índice (primer nivel).
+                m.chapter = m.topic.components(separatedBy: " › ").first ?? m.topic
+            }
             if !source.isEmpty {
                 m.id = source + "›" + m.id
                 m.topic = m.topic.isEmpty ? source : source + " › " + m.topic
@@ -534,6 +544,95 @@ final class NotebookStore: ObservableObject {
         guard !body.isEmpty else { return }
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         mutate { $0.lmNotes.append(LMNote(title: t.isEmpty ? "Nota de NotebookLM" : t, text: body, author: Author.current)) }
+    }
+
+    // MARK: - Capítulos y alcance de estudio
+
+    var chapters: [ChapterMark] { notebook?.liveChapters ?? [] }
+    var studyScope: Set<String> { Set(notebook?.studyScope ?? []) }
+    /// Todas las marcas de estudio, sin el filtro de capítulos.
+    var allStudyMarks: [StudyMark] { notebook?.allStudyMarks ?? [] }
+
+    func addChapter(title: String, source: String, pageIndex: Int, y: Double) {
+        if notebook == nil, !isLoading { create() }
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        mutate { $0.chapters.append(ChapterMark(title: t.isEmpty ? "Capítulo (p. \(pageIndex + 1))" : t,
+                                                source: source, pageIndex: pageIndex, y: y)) }
+    }
+
+    func renameChapter(_ id: String, to title: String) {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        mutate { nb in
+            guard let i = nb.chapters.firstIndex(where: { $0.id == id }) else { return }
+            nb.chapters[i].title = t
+            nb.chapters[i].edited = Date()
+        }
+    }
+
+    func deleteChapter(_ id: String) {
+        mutate { nb in
+            guard let i = nb.chapters.firstIndex(where: { $0.id == id }) else { return }
+            nb.chapters[i].deleted = true
+            nb.chapters[i].edited = Date()
+        }
+    }
+
+    /// Qué estudiar (vacío = todo el libro o toda la carpeta).
+    func setStudyScope(_ scope: Set<String>) {
+        mutate { $0.studyScope = scope.sorted() }
+    }
+
+    /// Capítulos (y PDF) disponibles para elegir qué estudiar, en el orden del libro.
+    struct ScopeOption: Identifiable, Hashable {
+        let key: String
+        let title: String
+        let source: String
+        let count: Int
+        var id: String { key }
+    }
+
+    var scopeOptions: [ScopeOption] {
+        var order: [String] = []
+        var info: [String: (String, String, Int)] = [:]
+        let sorted = allStudyMarks.sorted { ($0.source, $0.pageIndex, -$0.y) < ($1.source, $1.pageIndex, -$1.y) }
+        for m in sorted {
+            let k = m.chapterKey
+            if info[k] == nil { order.append(k); info[k] = (m.chapterName, m.source, 0) }
+            info[k]!.2 += 1
+        }
+        return order.map { ScopeOption(key: $0, title: info[$0]!.0, source: info[$0]!.1, count: info[$0]!.2) }
+    }
+
+    // MARK: - Investigaciones (anexo F)
+
+    var research: [ResearchNote] { (notebook?.research ?? []).filter { !$0.deleted } }
+
+    @discardableResult
+    func addResearch(term: String, answer: String, engine: String, pageIndex: Int?, source: String) -> String? {
+        if notebook == nil, !isLoading { create() }
+        let t = term.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return nil }
+        let note = ResearchNote(term: t, answer: answer.trimmingCharacters(in: .whitespacesAndNewlines),
+                                engine: engine, pageIndex: pageIndex, source: source)
+        mutate { $0.research.append(note) }
+        return note.id
+    }
+
+    func updateResearch(_ id: String, answer: String) {
+        mutate { nb in
+            guard let i = nb.research.firstIndex(where: { $0.id == id }) else { return }
+            nb.research[i].answer = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+            nb.research[i].edited = Date()
+        }
+    }
+
+    func deleteResearch(_ id: String) {
+        mutate { nb in
+            guard let i = nb.research.firstIndex(where: { $0.id == id }) else { return }
+            nb.research[i].deleted = true
+            nb.research[i].edited = Date()
+        }
     }
 
     func deleteLMNote(_ id: String) {

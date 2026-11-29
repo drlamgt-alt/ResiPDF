@@ -22,6 +22,8 @@ final class NotebookCanvasView: PKCanvasView {
     private var imageViews: [UUID: UIImageView] = [:]
     private(set) var images: [NotebookImage] = []
     private var lastWidth: CGFloat = 0
+    /// Escala que hace caber la hoja a lo ancho (la de partida al abrirla).
+    private(set) var fitScale: CGFloat = 1
 
     var onImageChanged: ((NotebookImage) -> Void)?
     var onImageDelete: ((UUID) -> Void)?
@@ -49,6 +51,9 @@ final class NotebookCanvasView: PKCanvasView {
         contentInsetAdjustmentBehavior = .never
         alwaysBounceVertical = true
         showsHorizontalScrollIndicator = false
+        // La hoja nunca se sale de su recuadro (no tapa el PDF de al lado).
+        clipsToBounds = true
+        bouncesZoom = true
 
         let bounds = CGRect(origin: .zero, size: Notebook.pageSize)
         paperHost.bounds = bounds
@@ -78,6 +83,7 @@ final class NotebookCanvasView: PKCanvasView {
             lastWidth = bounds.width
             fitToWidth()
         }
+        syncZoom()
         // Orden: papel al fondo; imágenes debajo de la tinta (o encima al moverlas).
         if moveMode {
             bringSubviewToFront(imageHost)
@@ -87,20 +93,44 @@ final class NotebookCanvasView: PKCanvasView {
         sendSubviewToBack(paperHost)
     }
 
+    /// Hoja a lo ancho. Se puede ampliar (hasta 4×) y reducir (hasta ver la hoja entera) con dos dedos.
     private func fitToWidth() {
         let size = Notebook.pageSize
-        let scale = bounds.width / size.width
-        minimumZoomScale = scale
-        maximumZoomScale = scale
-        zoomScale = scale
-        contentSize = CGSize(width: size.width * scale, height: size.height * scale)
-        let center = CGPoint(x: contentSize.width / 2, y: contentSize.height / 2)
+        let fit = bounds.width / size.width
+        let wasFit = abs(zoomScale - fitScale) < 0.001
+        fitScale = fit
+        let whole = min(fit, bounds.height > 0 ? bounds.height / size.height : fit)
+        minimumZoomScale = max(0.2, whole * 0.9)
+        maximumZoomScale = fit * 4
+        if wasFit || zoomScale < minimumZoomScale || zoomScale > maximumZoomScale { zoomScale = fit }
+        syncZoom()
+    }
+
+    /// Papel e imágenes siguen al zoom de la tinta; la hoja queda centrada si es más chica que el recuadro.
+    func syncZoom() {
+        let size = Notebook.pageSize
+        let scale = zoomScale
+        let content = CGSize(width: size.width * scale, height: size.height * scale)
+        if contentSize != content { contentSize = content }
+        let center = CGPoint(x: content.width / 2, y: content.height / 2)
         for host in [paperHost, imageHost] {
             host.transform = CGAffineTransform(scaleX: scale, y: scale)
             host.center = center
         }
-        paperView.layer.contentsScale = (window?.screen.scale ?? 2) * scale
-        paperView.setNeedsDisplay()
+        let insetX = max(0, (bounds.width - content.width) / 2)
+        let insetY = max(0, (bounds.height - content.height) / 2)
+        let inset = UIEdgeInsets(top: insetY, left: insetX, bottom: insetY, right: insetX)
+        if contentInset != inset { contentInset = inset }
+        let wanted = (window?.screen.scale ?? 2) * scale
+        if abs(paperView.layer.contentsScale - wanted) > 0.05 {
+            paperView.layer.contentsScale = wanted
+            paperView.setNeedsDisplay()
+        }
+    }
+
+    /// Doble toque con dos dedos: vuelve a la hoja a lo ancho.
+    func resetZoom() {
+        setZoomScale(fitScale, animated: true)
     }
 
     // MARK: - Imágenes
@@ -189,6 +219,13 @@ extension NotebookCanvasView: UIContextMenuInteractionDelegate {
 final class CanvasController: ObservableObject {
     weak var canvas: NotebookCanvasView?
     func undo() { canvas?.undoManager?.undo() }
+    /// Hoja a lo ancho otra vez (después de ampliar o reducir).
+    func fitWidth() { canvas?.resetZoom() }
+    func zoom(by factor: CGFloat) {
+        guard let canvas else { return }
+        let z = min(canvas.maximumZoomScale, max(canvas.minimumZoomScale, canvas.zoomScale * factor))
+        canvas.setZoomScale(z, animated: true)
+    }
     func redo() { canvas?.undoManager?.redo() }
     /// Muestra u oculta la paleta de PencilKit (bolígrafos, colores, regla…).
     func toggleTools() {
@@ -272,6 +309,10 @@ struct PageCanvas: UIViewRepresentable {
         /// Al escribir en el cuaderno vuelve la paleta de PencilKit.
         func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
             if !canvasView.isFirstResponder { canvasView.becomeFirstResponder() }
+        }
+
+        func scrollViewDidZoom(_ scrollView: UIScrollView) {
+            (scrollView as? NotebookCanvasView)?.syncZoom()
         }
 
         func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {

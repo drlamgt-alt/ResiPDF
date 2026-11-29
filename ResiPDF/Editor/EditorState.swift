@@ -5,6 +5,10 @@ enum Tool: Hashable {
     case navigate
     case preset(UUID)
     case pen, arrow, circle, note, stamp, mask, eraser, crop
+    /// Lápiz de formas: círculos, cuadrados y líneas a mano alzada que se enderezan solos.
+    case shapes
+    /// Marca dónde empieza un capítulo (toca el título o pásale el Pencil por encima).
+    case chapter
 }
 
 struct NoteRequest: Identifiable {
@@ -76,6 +80,10 @@ final class EditorState: ObservableObject {
     var toggleFavorite: (() -> Void)?
     /// Recibe cada figura recortada del PDF (imagen e índice de página) para el cuaderno.
     var onFigure: ((UIImage, Int) -> Void)?
+    /// Texto seleccionado que quieres investigar (texto, dónde, página, frase completa).
+    var onResearch: ((String, ResearchEngine, Int, String) -> Void)?
+    /// Toque con la herramienta «Capítulo»: página, altura y el renglón tocado (título sugerido).
+    var onChapter: ((Int, Double, String) -> Void)?
     private var toastWork: DispatchWorkItem?
 
     func select(_ newTool: Tool, store: SettingsStore, announce: Bool = true) {
@@ -96,6 +104,8 @@ final class EditorState: ObservableObject {
         case .mask: message = "Tapa: arrastra sobre lo que quieras ocultar"
         case .eraser: message = "Borrador"
         case .crop: message = "Recortar: enmarca la figura con el Pencil"
+        case .shapes: message = "Formas: dibuja un círculo, un cuadrado o una línea y se endereza sola"
+        case .chapter: message = "Capítulo: toca el título donde empieza (o pásale el Pencil por encima)"
         }
         if announce { showToast(message) }
     }

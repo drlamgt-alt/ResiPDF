@@ -26,6 +26,20 @@ enum AnkiExport {
         return lines.joined(separator: "\n")
     }
 
+    /// Archivo para Anki con filas propias (frente, reverso, etiquetas).
+    static func file(name: String, rows: [(String, String, String)]) -> URL? {
+        var lines = ["#separator:tab", "#html:true", "#tags column:3", "#deck:Bisturi::\(clean(name))"]
+        for (front, back, tags) in rows { lines.append([clean(front), clean(back), clean(tags)].joined(separator: "\t")) }
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(NotebookStore.safeName("Anki · " + name) + ".txt")
+        do {
+            try lines.joined(separator: "\n").data(using: .utf8)?.write(to: url, options: .atomic)
+            return url
+        } catch {
+            return nil
+        }
+    }
+
     static func file(for store: NotebookStore) -> URL? {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent(NotebookStore.safeName("Anki · " + store.bookName) + ".txt")

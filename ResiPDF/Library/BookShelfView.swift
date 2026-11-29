@@ -66,6 +66,8 @@ struct BookShelfView: View {
             }
         }
         .task(id: sync.pulse) {
+            // Lo que leíste en tus otros dispositivos (iCloud).
+            shelf.mergeFromSync()
             let found: [URL] = await withCheckedContinuation { cont in
                 DispatchQueue.global(qos: .utility).async { cont.resume(returning: BookShelf.shared.folderBooks()) }
             }
@@ -92,7 +94,7 @@ struct BookShelfView: View {
             Button("Quitar de la lista", role: .destructive) { if let m = missing { shelf.remove(m) } }
             Button("Cancelar", role: .cancel) {}
         } message: {
-            Text("Puede que «\(missing ?? "")» se haya movido o renombrado. Ábrelo de nuevo desde Archivos.")
+            Text("No está en tu carpeta de iCloud (BISTURÍ) ni donde lo abriste. Puede que se haya movido o renombrado: ábrelo de nuevo desde Archivos y quedará enlazado.")
         }
     }
 

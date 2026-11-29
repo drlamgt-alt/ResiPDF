@@ -226,11 +226,6 @@ struct NotebookLibraryView: View {
                     BookShelfView(onOpen: openBook, onOpenOther: { pickingBook = true })
                 }
                 SyncStatusBanner()
-                if trimmedQuery.isEmpty {
-                    StudyFoldersSection(
-                        onOpenPDF: { url in DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { openBook(url) } },
-                        onOpenNotebook: { name in DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { openNotebook(named: name) } })
-                }
                 if loading && items.isEmpty {
                     ProgressView("Buscando cuadernos…")
                         .frame(maxWidth: .infinity)
@@ -248,15 +243,6 @@ struct NotebookLibraryView: View {
                 } else if !trimmedQuery.isEmpty {
                     searchResults
                 } else {
-                    StudyHomePanel(items: items,
-                                   onReview: { studyMode = .review },
-                                   onExam: { studyMode = .exam },
-                                   onOpen: { open($0) })
-                    StudyPlanCard(items: items,
-                                  onMicro: { micro = true },
-                                  onPreCase: { preCase = true },
-                                  onErrors: { errorsStore = ErrorsNotebook.store() })
-                    summaryStrip
                     Text("Tus cuadernos")
                         .font(.title3.weight(.bold))
                         .padding(.top, 4)
@@ -268,6 +254,20 @@ struct NotebookLibraryView: View {
                         }
                         NewNotebookTile { showNewNotebook = true }
                     }
+                    StudyHomePanel(items: items,
+                                   onReview: { studyMode = .review },
+                                   onExam: { studyMode = .exam },
+                                   onOpen: { open($0) })
+                    StudyPlanCard(items: items,
+                                  onMicro: { micro = true },
+                                  onPreCase: { preCase = true },
+                                  onErrors: { errorsStore = ErrorsNotebook.store() })
+                    summaryStrip
+                }
+                if trimmedQuery.isEmpty {
+                    StudyFoldersSection(
+                        onOpenPDF: { url in DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { openBook(url) } },
+                        onOpenNotebook: { name in DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { openNotebook(named: name) } })
                 }
             }
             .padding(24)
@@ -324,7 +324,7 @@ struct NotebookLibraryView: View {
             NotebookBackupsView(bookName: item.title) { Task { await reload(checkSync: false) } }
         }
         .fileImporter(isPresented: $pickingBook, allowedContentTypes: [.pdf]) { result in
-            if case .success(let url) = result { openBook(url) }
+            if case .success(let url) = result { openBook(BookOpener.copyIntoSyncIfNeeded(url)) }
         }
         .fullScreenCover(item: $openedBook, onDismiss: { Task { await reload(checkSync: false) } }) { book in
             BookEditorCover(book: book) { openedBook = nil }
@@ -490,6 +490,7 @@ struct NotebookCover: View {
                 .padding([.top, .trailing, .bottom], 14)
             }
             .aspectRatio(0.74, contentMode: .fit)
+            .overlay(alignment: .bottomTrailing) { NotebookCoverBadge(item: item).padding(10) }
             .shadow(color: .black.opacity(0.22), radius: 8, x: 2, y: 5)
 
             HStack(spacing: 10) {
@@ -504,6 +505,88 @@ struct NotebookCover: View {
             .lineLimit(1)
         }
         .contentShape(Rectangle())
+    }
+}
+
+/// Miniatura abajo a la derecha de la portada del cuaderno:
+/// - cuaderno de un libro: la portada del libro, en pequeño;
+/// - carpeta de estudio: cuadritos apilados con las portadas de sus PDF (se ve que hay varios archivos).
+struct NotebookCoverBadge: View {
+    let item: NotebookSummary
+    @ObservedObject private var shelf = BookShelf.shared
+
+    private var isFolder: Bool { item.title.hasPrefix(StudyFolders.notebookPrefix) }
+
+    /// PDF de la carpeta (los que ya tienen marcas, y los que están en la carpeta).
+    private var sources: [String] {
+        var names = Array(Set(item.notebook.marks.map(\.source).filter { !$0.isEmpty })).sorted()
+        if isFolder {
+            let folderName = String(item.title.dropFirst(StudyFolders.notebookPrefix.count))
+            if let folder = StudyFolders.list().first(where: { $0.name == folderName }) {
+                for url in StudyFolders.pdfs(in: folder) {
+                    let n = url.deletingPathExtension().lastPathComponent
+                    if !names.contains(n) { names.append(n) }
+                }
+            }
+        }
+        return names
+    }
+
+    var body: some View {
+        if isFolder {
+            let list = sources
+            ZStack(alignment: .bottomTrailing) {
+                ForEach(Array(list.prefix(3).enumerated().reversed()), id: \.offset) { i, name in
+                    mini(name, width: 34)
+                        .offset(x: CGFloat(-i) * 10, y: CGFloat(-i) * 8)
+                }
+                if list.isEmpty {
+                    ForEach(0..<3, id: \.self) { i in
+                        RoundedRectangle(cornerRadius: 3).fill(Color.white.opacity(0.9 - Double(i) * 0.15))
+                            .frame(width: 30, height: 40)
+                            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Color.black.opacity(0.15)))
+                            .offset(x: CGFloat(-i) * 10, y: CGFloat(-i) * 8)
+                    }
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                Text("\(max(list.count, 1))")
+                    .font(.caption2.weight(.heavy).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(Capsule().fill(Color.black.opacity(0.55)))
+                    .offset(x: -24, y: -20)
+            }
+            .accessibilityLabel("Carpeta con \(list.count) archivos")
+            .onAppear {
+                // Portadas de los PDF de la carpeta (en segundo plano, solo los ya descargados).
+                let folderName = String(item.title.dropFirst(StudyFolders.notebookPrefix.count))
+                if let folder = StudyFolders.list().first(where: { $0.name == folderName }) {
+                    for url in StudyFolders.pdfs(in: folder).prefix(3) { shelf.loadCover(for: url) }
+                }
+            }
+        } else if shelf.cover(item.title) != nil {
+            mini(item.title, width: 46)
+                .id(shelf.coverVersion)
+                .accessibilityLabel("Portada de \(item.title)")
+        }
+    }
+
+    private func mini(_ name: String, width: CGFloat) -> some View {
+        Group {
+            if let img = shelf.cover(name) {
+                Image(uiImage: img).resizable().scaledToFill()
+            } else {
+                ZStack {
+                    Color.white
+                    Image(systemName: "doc.text").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .frame(width: width, height: width * 1.32)
+        .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Color.white, lineWidth: 1.5))
+        .shadow(color: .black.opacity(0.3), radius: 3, x: 1, y: 2)
     }
 }
 

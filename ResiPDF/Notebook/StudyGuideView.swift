@@ -22,6 +22,8 @@ struct StudyGuideView: View {
     }
 
     @State private var filter: Filter = .all
+    /// Agrupar por capítulo (o tema del índice) o por PDF (carpetas de estudio).
+    @State private var groupByPDF = false
     @State private var collapsed: Set<String> = []
     @State private var studyMode: StudySession.Mode?
     @State private var showMethod = false
@@ -62,8 +64,18 @@ struct StudyGuideView: View {
         }
     }
 
+    /// PDF distintos del cuaderno (en una carpeta de estudio hay varios).
+    private var sourceCount: Int { Set(store.allStudyMarks.map(\.source)).count }
+
+    private func pdfName(_ m: StudyMark) -> String { m.source.isEmpty ? store.bookName : m.source }
+
     var body: some View {
-        let sections = StudyGuide.sections(marks)
+        let sections = groupByPDF && sourceCount > 1
+            ? StudyGuide.sections(marks, key: pdfName)
+            : StudyGuide.sections(marks, key: { m in
+                let ch = m.chapterName
+                return m.source.isEmpty || sourceCount < 2 ? ch : m.source + " › " + ch
+            })
         let total = store.studyMarks.count
         let done = store.studyMarks.filter { store.reviewed.contains($0.id) }.count
 
@@ -76,7 +88,7 @@ struct StudyGuideView: View {
                         .foregroundStyle(.secondary)
                     Text(store.bookName)
                         .font(.title2.weight(.bold))
-                    Text("Se arma sola con lo que marcas en el libro, ordenada por temas del índice. Primero las preguntas de examen. Marca ✓ lo que ya repasaste.")
+                    Text("Se arma sola con lo que marcas en el libro, por capítulos (los que marcas con el botón 🔖 «Capítulo» o, si no, los del índice). Primero las preguntas de examen. Marca ✓ lo que ya repasaste.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Button { showMethod = true } label: {
@@ -96,6 +108,14 @@ struct StudyGuideView: View {
                               systemImage: listening ? "stop.circle" : "headphones")
                             .font(.subheadline.weight(.semibold))
                     }
+                }
+                StudyScopeButton(store: store)
+                if sourceCount > 1 {
+                    Picker("Agrupar", selection: $groupByPDF) {
+                        Label("Por capítulo", systemImage: "bookmark").tag(false)
+                        Label("Por PDF", systemImage: "doc.on.doc").tag(true)
+                    }
+                    .pickerStyle(.segmented)
                 }
                 if total > 0 {
                     studyButtons
@@ -306,7 +326,11 @@ struct StudyGuideView: View {
                             .background(Capsule().fill(Color(.tertiarySystemFill)))
                     }
                     Spacer(minLength: 0)
-                    SourcesMenu(query: mark.text.isEmpty ? mark.topic : mark.text) {
+                    SourcesMenu(query: mark.text.isEmpty ? mark.topic : mark.text, onAsk: { engine in
+                        store.addResearch(term: mark.text, answer: "", engine: engine.rawValue,
+                                          pageIndex: mark.pageIndex, source: mark.source)
+                        engine.open(term: mark.text, context: mark.context)
+                    }) {
                         Image(systemName: "magnifyingglass")
                             .font(.caption.weight(.semibold))
                             .frame(width: 26, height: 26)

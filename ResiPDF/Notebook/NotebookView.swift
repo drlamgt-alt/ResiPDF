@@ -131,6 +131,15 @@ struct NotebookView: View {
             Spacer(minLength: 0)
             if case .page(let id) = section {
                 pageStepper(id)
+                Menu {
+                    Button { canvas.zoom(by: 1.25) } label: { Label("Ampliar", systemImage: "plus.magnifyingglass") }
+                    Button { canvas.zoom(by: 0.8) } label: { Label("Reducir", systemImage: "minus.magnifyingglass") }
+                    Button { canvas.fitWidth() } label: { Label("Hoja a lo ancho", systemImage: "arrow.left.and.right") }
+                } label: {
+                    Image(systemName: "plus.magnifyingglass")
+                }
+                .menuIndicator(.hidden)
+                .accessibilityLabel("Zoom de la hoja (también con dos dedos)")
                 iconButton("pencil.tip.crop.circle", "Mostrar u ocultar bolígrafos") { canvas.toggleTools() }
                 iconButton("arrow.uturn.backward", "Deshacer") { canvas.undo() }
                 iconButton("arrow.uturn.forward", "Rehacer") { canvas.redo() }
@@ -316,7 +325,7 @@ struct NotebookView: View {
 
     private func annexChip(_ kind: AnnexKind) -> some View {
         let selected = section == .annex(kind)
-        let count = kind == .figures ? store.figures.count : AnnexView.entries(kind, in: store.marks).count
+        let count = AnnexView.count(kind, store: store)
         let color = settings.settings.presets.first { $0.action == kind.action }?.color
         return Button { section = .annex(kind) } label: {
             HStack(spacing: 5) {
@@ -350,7 +359,9 @@ struct NotebookView: View {
             PagesOverview(store: store, onOpen: { section = .page($0) }, onRename: startRename)
         case .page(let id)?:
             PageCanvas(pageID: id, store: store, controller: canvas, moveMode: moveImages) { goToBookPage($0) }
+                .clipped()
                 .padding(12)
+                .clipped()
                 .overlay(alignment: .bottom) {
                     if moveImages {
                         Text("Arrastra o pellizca las imágenes · mantén pulsada una para quitarla")
@@ -363,7 +374,8 @@ struct NotebookView: View {
                 }
         case .annex(let kind)?:
             AnnexView(kind: kind, store: store, presets: settings.settings.presets,
-                      onGo: goToBookPage, onInsert: insertFigure, onReveal: revealMark)
+                      onGo: goToBookPage, onInsert: insertFigure, onReveal: revealMark,
+                      currentPage: pdf == nil ? nil : editor.currentPageIndex, source: source)
         case .notebookLM?:
             NotebookLMView(store: store, pdfURLs: sourceURLs)
         case nil:
