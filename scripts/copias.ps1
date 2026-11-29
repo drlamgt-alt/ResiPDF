@@ -1,0 +1,91 @@
+# Copias de BISTURÍ (antes ResiPDF) en DOS lugares, con la misma organización:
+#   C:\Users\<tú>\Downloads\BISTURI
+#   C:\Users\<tú>\Documents\Claude\BISTURI
+#
+# Dentro de cada una:
+#   Base\       el código fuente actual (lo que está en GitHub), sin la carpeta .git
+#   Versiones\  cada versión: .ipa, Swift Playgrounds .zip y novedades .txt
+#   Subir\      lo último listo para subir: .ipa, .zip de Playgrounds, textos de la App Store
+#   Copias\     una foto del código por versión: <fecha>_<hora>_v<versión>_<descripción>
+#   LEEME.md    qué es cada cosa
+#
+# Uso (desde la carpeta del proyecto):
+#   powershell -ExecutionPolicy Bypass -File scripts\copias.ps1 -Descripcion "grupos-y-banco"
+
+param([string]$Descripcion = "copia")
+
+$ErrorActionPreference = "Stop"
+$proyecto = Split-Path -Parent $PSScriptRoot
+$destinos = @(
+    (Join-Path $env:USERPROFILE "Downloads\BISTURI"),
+    (Join-Path $env:USERPROFILE "Documents\Claude\BISTURI")
+)
+
+# Versión: la .ipa más reciente de Versiones (ResiPDF_v1.0.NN_fecha.ipa).
+$ultima = Get-ChildItem (Join-Path $proyecto "Versiones") -Filter "*.ipa" -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+$version = if ($ultima -and $ultima.Name -match "_v([\d\.]+)_") { $Matches[1] } else { "sin-version" }
+$sello = Get-Date -Format "yyyy-MM-dd_HH-mm"
+$limpia = ($Descripcion -replace '[^\w\-]+', '-').Trim('-')
+$nombreCopia = "${sello}_v${version}_$limpia"
+
+$excluir = @(".git", "Versiones", "capturas", "ResiPDF.swiftpm", "build", "DerivedData")
+
+foreach ($dest in $destinos) {
+    Write-Host "→ $dest"
+    New-Item -ItemType Directory -Force -Path $dest | Out-Null
+    foreach ($sub in "Base", "Versiones", "Subir", "Copias") {
+        New-Item -ItemType Directory -Force -Path (Join-Path $dest $sub) | Out-Null
+    }
+
+    # Base: espejo exacto del código actual.
+    robocopy $proyecto (Join-Path $dest "Base") /MIR /XD $excluir /NFL /NDL /NJH /NJS /NP | Out-Null
+
+    # Versiones: se añaden las nuevas (no se borra ninguna).
+    robocopy (Join-Path $proyecto "Versiones") (Join-Path $dest "Versiones") /E /XO /NFL /NDL /NJH /NJS /NP | Out-Null
+
+    # Copias: foto del código de esta versión.
+    $copia = Join-Path $dest "Copias\$nombreCopia"
+    robocopy $proyecto $copia /E /XD $excluir /NFL /NDL /NJH /NJS /NP | Out-Null
+
+    # Subir: solo lo último.
+    $subir = Join-Path $dest "Subir"
+    Get-ChildItem $subir -File | Remove-Item -Force
+    if ($ultima) {
+        $base = $ultima.BaseName
+        Get-ChildItem (Join-Path $proyecto "Versiones") -Filter "$base*" | Copy-Item -Destination $subir
+    }
+    foreach ($doc in "APP_STORE.md", "PRIVACIDAD.md", "README.md") {
+        $p = Join-Path $proyecto $doc
+        if (Test-Path $p) { Copy-Item $p $subir }
+    }
+
+    # LEEME
+    $leeme = @"
+# BISTURÍ (antes ResiPDF) — carpeta del proyecto
+
+**B.I.S.T.U.R.Í.** = Biblioteca Inteligente de Subrayado, Tarjetas, Ubicación, Repaso e Investigación.
+App para iPad (y iPhone para los cuadernos) para estudiar libros de medicina en PDF.
+
+Hay DOS copias idénticas de esta carpeta:
+- Descargas\BISTURI
+- Documentos\Claude\BISTURI
+
+## Qué hay aquí
+- **Base/**: el código fuente actual (el mismo que está en GitHub: drlamgt-alt/ResiPDF).
+- **Versiones/**: cada versión con fecha: ``.ipa`` (instalar), ``_SwiftPlaygrounds.zip`` (abrir en Swift Playgrounds del iPad) y ``_novedades.txt``.
+- **Subir/**: lo último, listo para subir a Drive o a la App Store (``.ipa``, ``.zip``, textos de la tienda y política de privacidad).
+- **Copias/**: una foto del código de cada versión (``fecha_hora_vVERSIÓN_descripción``), para volver atrás si algo falla.
+
+## Última actualización
+- Versión: $version
+- Fecha: $(Get-Date -Format "dd/MM/yyyy HH:mm")
+- Copia: $nombreCopia
+
+## Cómo se publica
+1. GitHub compila solo cada cambio (Actions › Build IPA) y deja la .ipa y el .zip en la versión «latest».
+2. TestFlight / App Store: ver ``APP_STORE.md`` (necesita la cuenta de Apple Developer).
+"@
+    [IO.File]::WriteAllText((Join-Path $dest "LEEME.md"), $leeme, (New-Object System.Text.UTF8Encoding $false))
+}
+Write-Host "Listo: $nombreCopia en las dos carpetas."
