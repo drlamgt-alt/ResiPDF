@@ -24,6 +24,10 @@ final class NotebookCanvasView: PKCanvasView {
     private var lastWidth: CGFloat = 0
     /// Escala que hace caber la hoja a lo ancho (la de partida al abrirla).
     private(set) var fitScale: CGFloat = 1
+    /// Candado: la hoja queda fija en el zoom y la posición elegidos (se sigue escribiendo).
+    private(set) var locked = false
+    /// Vista guardada con el candado: zoom (respecto a «a lo ancho») y posición en puntos de la hoja.
+    private static let lockedViewKey = "cuaderno.candado.vista"
 
     var onImageChanged: ((NotebookImage) -> Void)?
     var onImageDelete: ((UUID) -> Void)?
@@ -82,6 +86,7 @@ final class NotebookCanvasView: PKCanvasView {
         if bounds.width > 0, abs(bounds.width - lastWidth) > 0.5 {
             lastWidth = bounds.width
             fitToWidth()
+            if locked { applyLockedView() }
         }
         syncZoom()
         // Orden: papel al fondo; imágenes debajo de la tinta (o encima al moverlas).
@@ -99,11 +104,54 @@ final class NotebookCanvasView: PKCanvasView {
         let fit = bounds.width / size.width
         let wasFit = abs(zoomScale - fitScale) < 0.001
         fitScale = fit
-        let whole = min(fit, bounds.height > 0 ? bounds.height / size.height : fit)
-        minimumZoomScale = max(0.2, whole * 0.9)
-        maximumZoomScale = fit * 4
+        setZoomLimits()
         if wasFit || zoomScale < minimumZoomScale || zoomScale > maximumZoomScale { zoomScale = fit }
         syncZoom()
+    }
+
+    private func setZoomLimits() {
+        let size = Notebook.pageSize
+        let whole = min(fitScale, bounds.height > 0 ? bounds.height / size.height : fitScale)
+        minimumZoomScale = max(0.2, whole * 0.9)
+        maximumZoomScale = fitScale * 4
+    }
+
+    // MARK: - Candado
+
+    func setLocked(_ on: Bool) {
+        guard on != locked else { return }
+        locked = on
+        isScrollEnabled = !on
+        pinchGestureRecognizer?.isEnabled = !on
+        // Antes de mostrarse (ancho 0) no hay vista que guardar: se recupera la guardada al colocarse.
+        guard lastWidth > 0, fitScale > 0, zoomScale > 0 else { return }
+        if on {
+            setContentOffset(contentOffset, animated: false)   // corta el impulso si venía deslizándose
+            let view = [zoomScale / fitScale, contentOffset.x / zoomScale, contentOffset.y / zoomScale]
+            UserDefaults.standard.set(view.map { Double($0) }, forKey: Self.lockedViewKey)
+            minimumZoomScale = zoomScale
+            maximumZoomScale = zoomScale
+        } else {
+            setZoomLimits()
+        }
+    }
+
+    /// Pone la hoja como estaba al cerrar el candado (al volver a abrirla o cambiar el ancho).
+    private func applyLockedView() {
+        var view = UserDefaults.standard.array(forKey: Self.lockedViewKey) as? [Double] ?? []
+        if view.count != 3 || view[0] <= 0 { view = [1, 0, 0] }   // a lo ancho, arriba
+        let scale = fitScale * CGFloat(view[0])
+        minimumZoomScale = min(minimumZoomScale, scale)
+        maximumZoomScale = max(maximumZoomScale, scale)
+        zoomScale = scale
+        syncZoom()
+        let inset = contentInset
+        let maxX = max(-inset.left, contentSize.width - bounds.width + inset.right)
+        let maxY = max(-inset.top, contentSize.height - bounds.height + inset.bottom)
+        contentOffset = CGPoint(x: min(max(CGFloat(view[1]) * scale, -inset.left), maxX),
+                                y: min(max(CGFloat(view[2]) * scale, -inset.top), maxY))
+        minimumZoomScale = scale
+        maximumZoomScale = scale
     }
 
     /// Papel e imágenes siguen al zoom de la tinta; la hoja queda centrada si es más chica que el recuadro.
@@ -130,6 +178,7 @@ final class NotebookCanvasView: PKCanvasView {
 
     /// Doble toque con dos dedos: vuelve a la hoja a lo ancho.
     func resetZoom() {
+        guard !locked else { return }
         setZoomScale(fitScale, animated: true)
     }
 
@@ -240,6 +289,7 @@ struct PageCanvas: UIViewRepresentable {
     @ObservedObject var store: NotebookStore
     let controller: CanvasController
     var moveMode: Bool
+    var locked: Bool
     var onGoToSource: (Int) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -266,6 +316,7 @@ struct PageCanvas: UIViewRepresentable {
         canvas.onImageDelete = { [weak store] id in store?.removeImage(id, from: pageID) }
         canvas.onGoToSource = onGoToSource
         canvas.moveMode = moveMode
+        canvas.setLocked(locked)
         c.picker.setVisible(!moveMode, forFirstResponder: canvas)
 
         guard let page = store.page(pageID) else { return }
@@ -278,7 +329,8 @@ struct PageCanvas: UIViewRepresentable {
             canvas.drawing = (try? PKDrawing(data: page.drawing)) ?? PKDrawing()
             c.loading = false
             canvas.undoManager?.removeAllActions()
-            if newPage { canvas.setContentOffset(.zero, animated: false) }
+            // Con candado, las demás hojas se ven en el mismo zoom y posición.
+            if newPage && !canvas.locked { canvas.setContentOffset(.zero, animated: false) }
         }
         canvas.paperView.paper = page.paper
         canvas.paperView.title = page.title

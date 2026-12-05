@@ -37,6 +37,8 @@ struct NotebookView: View {
     @State private var section: NotebookSection?
     @StateObject private var canvas = CanvasController()
     @State private var moveImages = false
+    /// Candado de la hoja (se recuerda entre cuadernos).
+    @AppStorage("cuaderno.candado") private var sheetLocked = false
     @State private var renamingID: UUID?
     @State private var renameText = ""
     @State private var exportFiles: ExportFiles?
@@ -139,7 +141,18 @@ struct NotebookView: View {
                     Image(systemName: "plus.magnifyingglass")
                 }
                 .menuIndicator(.hidden)
+                .disabled(sheetLocked)
+                .opacity(sheetLocked ? 0.35 : 1)
                 .accessibilityLabel("Zoom de la hoja (también con dos dedos)")
+                Button {
+                    sheetLocked.toggle()
+                    editor.showToast(sheetLocked ? "Hoja fija: no se mueve ni cambia de zoom. Puedes seguir escribiendo."
+                                                 : "Hoja libre: ya puedes moverla y ampliarla")
+                } label: {
+                    Image(systemName: sheetLocked ? "lock.fill" : "lock.open")
+                        .foregroundStyle(sheetLocked ? Color.orange : Color.primary)
+                }
+                .accessibilityLabel(sheetLocked ? "Quitar el candado de la hoja" : "Candado: dejar la hoja fija")
                 iconButton("pencil.tip.crop.circle", "Mostrar u ocultar bolígrafos") { canvas.toggleTools() }
                 iconButton("arrow.uturn.backward", "Deshacer") { canvas.undo() }
                 iconButton("arrow.uturn.forward", "Rehacer") { canvas.redo() }
@@ -358,7 +371,7 @@ struct NotebookView: View {
         case .overview?:
             PagesOverview(store: store, onOpen: { section = .page($0) }, onRename: startRename)
         case .page(let id)?:
-            PageCanvas(pageID: id, store: store, controller: canvas, moveMode: moveImages) { goToBookPage($0) }
+            PageCanvas(pageID: id, store: store, controller: canvas, moveMode: moveImages, locked: sheetLocked) { goToBookPage($0) }
                 .clipped()
                 .padding(12)
                 .clipped()
